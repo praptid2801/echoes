@@ -106,6 +106,8 @@ export interface Turn {
   playerId: string;
   moved: boolean;
   startedAt: number;
+  /** when the turn auto-passes; the server may bring it forward if the player disconnects */
+  deadline: number;
   puzzle: PendingPuzzle | null;
 }
 

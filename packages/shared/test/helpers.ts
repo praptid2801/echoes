@@ -41,7 +41,7 @@ export function giveTurn(s: GameState, id: string) {
   // Make this player the round's first seat, so ending their turn never ends the
   // round (which would add tide damage and confuse single-action assertions).
   s.firstSeat = i;
-  s.turn = { playerId: id, moved: false, startedAt: T0, puzzle: null };
+  s.turn = { playerId: id, moved: false, startedAt: T0, deadline: T0 + 120_000, puzzle: null };
 }
 
 export function place(s: GameState, id: string, pos: Pos) {

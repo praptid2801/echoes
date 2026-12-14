@@ -10,8 +10,20 @@ export const ROOM_NAME = 'tides';
 
 /** Join options. A host is the shared screen; a player is a phone. */
 export type JoinOptions =
-  | { role: 'host' }
-  | { role: 'player'; name: string };
+  | { role: 'host'; key?: string }
+  | { role: 'player'; name?: string; key?: string };
+
+/**
+ * Sent privately once on join. `key` is a secret the client keeps in storage: if its
+ * connection is lost for longer than the automatic reconnection window, joining again
+ * with the same key reclaims the same seat (same player, same Echoes, same mission).
+ */
+export interface SeatMsg {
+  role: 'host' | 'player';
+  playerId: string | null;
+  key: string;
+  roomCode: string;
+}
 
 /** Client → server */
 export const C2S = {
@@ -40,6 +52,8 @@ export const S2C = {
   events: 'events', // GameEvent[]
   error: 'error', // { message, commandId? }
   ack: 'ack', // { commandId }
+  seat: 'seat', // SeatMsg
+  pong: 'pong', // { t }
 } as const;
 
 export interface ErrorMsg {

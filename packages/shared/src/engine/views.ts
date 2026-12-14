@@ -73,6 +73,7 @@ export interface PublicView {
     playerId: string;
     moved: boolean;
     startedAt: number;
+    deadline: number;
     turnLimitMs: number;
     puzzle: null | {
       type: PuzzleType;
@@ -138,6 +139,7 @@ export function publicView(state: GameState): PublicView {
           playerId: t.playerId,
           moved: t.moved,
           startedAt: t.startedAt,
+          deadline: t.deadline,
           turnLimitMs: state.config.turnTimeLimitSec * 1000,
           puzzle: p
             ? {

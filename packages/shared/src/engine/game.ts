@@ -207,7 +207,7 @@ export function startGame(state: GameState, now: number): Result {
 function beginTurn(state: GameState, index: number, now: number, events: GameEvent[]) {
   state.turnIndex = index;
   const p = state.players[index];
-  state.turn = { playerId: p.id, moved: false, startedAt: now, puzzle: null };
+  state.turn = { playerId: p.id, moved: false, startedAt: now, deadline: now + state.config.turnTimeLimitSec * 1000, puzzle: null };
   events.push({ kind: 'turnStarted', playerId: p.id, round: state.round });
 }
 
@@ -816,6 +816,7 @@ export function system(state: GameState, cmd: SystemCommand, now: number): Resul
     case 'turnTimeout': {
       const p = currentPlayer(state);
       if (!p || state.phase !== 'playing') return fail('No turn in progress.');
+      if (now < state.turn!.deadline) return fail('Time is not up yet.');
       if (state.turn!.puzzle) {
         resolvePuzzle(state, p, state.turn!.puzzle.type === 'troop' && troopPassed(state.turn!.puzzle.votes), now, events);
       } else {
