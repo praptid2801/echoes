@@ -1,8 +1,8 @@
 /**
- * Realms and their kinds of space. Only "the Drowned Kingdom" is named in the PDF;
- * the other names and all space kinds were proposed in planning and approved.
+ * Realms [RB map + zine]: the Dreaming Forest and the Drowned Kingdom, meeting at
+ * the Heart in the centre. Space kinds were proposed in planning and approved.
  */
-export type RealmId = 'forest' | 'drowned' | 'mistveil' | 'heart';
+export type RealmId = 'forest' | 'drowned' | 'heart';
 
 export interface SpaceKindDef {
   id: string;
@@ -12,6 +12,8 @@ export interface SpaceKindDef {
 export interface RealmDef {
   id: RealmId;
   name: string;
+  /** short name used in rules text ("Kingdom tile") */
+  shortName: string;
   /** base colour for the realm (living) */
   color: string;
   /** accent / glow colour */
@@ -22,7 +24,8 @@ export interface RealmDef {
 export const REALMS: Record<Exclude<RealmId, 'heart'>, RealmDef> = {
   forest: {
     id: 'forest',
-    name: 'Whispering Forest',
+    name: 'Dreaming Forest',
+    shortName: 'Forest',
     color: '#2F9E6A',
     accent: '#B6F36B',
     kinds: [
@@ -34,32 +37,23 @@ export const REALMS: Record<Exclude<RealmId, 'heart'>, RealmDef> = {
   drowned: {
     id: 'drowned',
     name: 'Drowned Kingdom',
+    shortName: 'Kingdom',
     color: '#1C8FB0',
     accent: '#6FF2FF',
     kinds: [
       { id: 'reef', name: 'Coral Reef' },
-      { id: 'spire', name: 'Sunken Spire' },
+      { id: 'ruins', name: 'Sunken Ruins' },
       { id: 'kelp', name: 'Kelp Cave' },
-    ],
-  },
-  mistveil: {
-    id: 'mistveil',
-    name: 'Mistveil',
-    color: '#7A5BC7',
-    accent: '#E6B8FF',
-    kinds: [
-      { id: 'stones', name: 'Standing Stones' },
-      { id: 'glowwood', name: 'Glow-woods' },
-      { id: 'spiritpool', name: 'Spirit Pool' },
     ],
   },
 };
 
-export const PLAYABLE_REALMS = ['forest', 'drowned', 'mistveil'] as const;
+export const PLAYABLE_REALMS = ['forest', 'drowned'] as const;
 
 export const HEART_REALM: RealmDef = {
   id: 'heart',
   name: 'The Heart',
+  shortName: 'Heart',
   color: '#F3E7FF',
   accent: '#FFFFFF',
   kinds: [{ id: 'heart', name: 'The Heart' }],

@@ -2,10 +2,11 @@ import { correctGuesses, missionMetAtEnd } from './missions';
 import type { GameState, Player, ScoreBreakdown } from './types';
 
 /**
- * Chapter score [PDF p.3]:
+ * Chapter score [RB][PDF]:
  *  each Echo held = 1 (halved, rounded down, if the Heart ends below the threshold)
- *  each tile restored = restorePoints (2, recorded per restore)
- *  secret mission = 3; each correct rule guess = 2
+ *  each tile restored = 2 (recorded per restore)
+ *  secret mission = 3; each right rule guess = 2
+ *  world bloomed = +2 each [RB]; Greedy Roots penalties are subtracted
  */
 export function scorePlayer(state: GameState, p: Player): ScoreBreakdown {
   const c = state.config;
@@ -15,7 +16,8 @@ export function scorePlayer(state: GameState, p: Player): ScoreBreakdown {
   const missionPoints = missionDone ? c.missionPoints : 0;
   const correct = correctGuesses(state, p);
   const guessPoints = correct * c.guessPoints;
-  const chapterTotal = echoPoints + p.restorePointsEarned + missionPoints + guessPoints;
+  const chapterTotal =
+    echoPoints + p.restorePointsEarned + missionPoints + guessPoints + p.bonusPoints - p.penaltyPoints;
   return {
     playerId: p.id,
     echoes: p.echoes,
@@ -28,6 +30,8 @@ export function scorePlayer(state: GameState, p: Player): ScoreBreakdown {
     missionPoints,
     correctGuesses: correct,
     guessPoints,
+    bloomPoints: p.bonusPoints,
+    penaltyPoints: p.penaltyPoints,
     chapterTotal,
     banked: p.bankedScore,
     total: p.bankedScore + chapterTotal,
@@ -35,17 +39,17 @@ export function scorePlayer(state: GameState, p: Player): ScoreBreakdown {
 }
 
 /**
- * The publicly visible running score (main-screen leaderboard): Echoes held plus
- * restore points. Mission and guess points stay hidden until the end.
+ * The publicly visible running score (main-screen leaderboard): Echoes held,
+ * restore points and the bloom bonus. Mission, guess and penalty points stay hidden
+ * until the end because they would give away secrets.
  */
 export function visibleScore(p: Player): number {
-  return p.bankedScore + p.echoes + p.restorePointsEarned;
+  return p.bankedScore + p.echoes + p.restorePointsEarned + p.bonusPoints;
 }
 
 /**
  * Winners when the Heart survives: highest total. Tie-break 1: more tiles restored
- * (the player who did more for the world). Tie-break 2: mission completed.
- * Still tied: shared victory.
+ * over the game. Tie-break 2: mission completed. Still tied: shared victory.
  */
 export function rankByScore(scores: ScoreBreakdown[], restoredTotals: Record<string, number>): ScoreBreakdown[] {
   return scores.slice().sort(
@@ -71,7 +75,7 @@ export function scoreWinners(scores: ScoreBreakdown[], restoredTotals: Record<st
 }
 
 /**
- * Winners when the Heart reaches 0 [PDF]: only the player who restored the most
+ * Winners when the Heart reaches 0 [RB][PDF]: only the player who restored the most
  * tiles (over the whole game). Ties share the win; if nobody restored anything,
  * nobody wins: the world fell silent.
  */

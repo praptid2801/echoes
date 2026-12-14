@@ -34,8 +34,11 @@ function choice(host: PuzzleHost, item: ChoiceItem) {
   return { options, answer: String(options.indexOf(item.answer)) };
 }
 
-export function drawPuzzle(host: PuzzleHost, type: PuzzleType, now: number, tier = 1): PendingPuzzle {
-  const limit = PUZZLE_INFO[type].timeLimitSec * 1000;
+/**
+ * Deals a fresh puzzle. `timeMultiplier` scales the timer (The Dimming Glow halves it).
+ */
+export function drawPuzzle(host: PuzzleHost, type: PuzzleType, now: number, tier = 1, timeMultiplier = 1): PendingPuzzle {
+  const limit = Math.round(PUZZLE_INFO[type].timeLimitSec * 1000 * timeMultiplier);
   const base = { startedAt: now, deadline: now + limit, votes: {} };
   switch (type) {
     case 'jumble': {

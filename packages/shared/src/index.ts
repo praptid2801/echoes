@@ -4,6 +4,7 @@ export * from './config/realms';
 export * from './config/missions';
 export * from './config/tideRules';
 export * from './config/chapters';
+export * from './config/discoveries';
 export * from './engine/types';
 export * from './engine/rng';
 export * from './engine/board';

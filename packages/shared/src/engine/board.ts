@@ -1,3 +1,4 @@
+import { DISCOVERIES, type DiscoveryEffect } from '../config/discoveries';
 import { PLAYABLE_REALMS, REALMS, type RealmId } from '../config/realms';
 import { nextRandom, shuffle, type RngHost } from './rng';
 import type { Pos, Tile } from './types';
@@ -21,14 +22,22 @@ export function tileAt(board: Tile[], size: number, p: Pos): Tile | undefined {
   return inBounds(size, p) ? board[p.y * size + p.x] : undefined;
 }
 
+/** Weighted random Discovery effect. */
+export function drawDiscovery(rng: RngHost): DiscoveryEffect {
+  const total = DISCOVERIES.reduce((a, d) => a + d.weight, 0);
+  let roll = nextRandom(rng) * total;
+  for (const d of DISCOVERIES) if ((roll -= d.weight) < 0) return d.id;
+  return DISCOVERIES[0].id;
+}
+
 /**
- * Builds a board: the Heart in the centre and three realms as equal-sized
- * sectors around it (like slices of a round island), with slightly jittered
- * borders so every layout feels hand-drawn. Every realm touches the Heart.
- * Each realm gets all three of its kinds of space, spread evenly. A new seed
- * gives a new layout (used when a chapter reshuffles the map).
+ * Builds a board: the Heart in the centre and the realms as equal-sized sectors
+ * around it (halves of a round island), with a random rotation and mirroring so
+ * every chapter's map differs. Every realm touches the Heart. Each realm gets all
+ * three of its kinds of space, spread evenly. Every living tile starts with an
+ * Echo dot, and `discoveries` tiles hide a Discovery.
  */
-export function generateBoard(rng: RngHost, size: number): { board: Tile[]; heartPos: Pos } {
+export function generateBoard(rng: RngHost, size: number, discoveries = 0): { board: Tile[]; heartPos: Pos } {
   const c = Math.floor(size / 2);
   const heartPos = { x: c, y: c };
   const owner = new Map<string, RealmId>();
@@ -68,9 +77,14 @@ export function generateBoard(rng: RngHost, size: number): { board: Tile[]; hear
         realm,
         kind: realm === 'heart' ? 'heart' : kindsFor[realm].pop()!,
         grey: false,
+        echo: realm !== 'heart',
+        discovery: null,
         thorn: null,
       });
     }
+  // Hide Discoveries away from the Heart's immediate ring, so the first moves don't all hit one.
+  const spots = shuffle(rng, board.filter((t) => t.realm !== 'heart' && chebyshev(t, heartPos) >= 2));
+  for (const t of spots.slice(0, discoveries)) t.discovery = drawDiscovery(rng);
   return { board, heartPos };
 }
 

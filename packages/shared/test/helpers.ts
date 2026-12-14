@@ -14,9 +14,13 @@ import {
 
 export const T0 = 1_000_000;
 
-/** A started game with the given characters (players p0, p1, ...). */
+/**
+ * A started game with the given characters (players p0, p1, ...). Tests default to
+ * no hidden Discoveries (so moves are predictable) and allow 2-player setups; tests
+ * about those rules override this.
+ */
 export function setup(chars: CharacterId[], config: Partial<GameConfig> = {}, seed = 'test'): GameState {
-  const s = createGame('TEST', seed, config);
+  const s = createGame('TEST', seed, { minPlayers: 2, discoveryTiles: 0, ...config });
   chars.forEach((c, i) => {
     expectOk(addPlayer(s, `p${i}`, `Player${i}`));
     expectOk(chooseCharacter(s, `p${i}`, c));
@@ -50,9 +54,25 @@ export function tile(s: GameState, pos: Pos) {
   return tileAt(s.board, s.config.boardSize, pos)!;
 }
 
-/** First tile of a realm (not the Heart). */
 export function findTile(s: GameState, pred: (t: ReturnType<typeof tile>) => boolean) {
   const t = s.board.find(pred);
   if (!t) throw new Error('no matching tile');
   return t;
+}
+
+/** Put Tide cards in force directly (shifter p-last, already resolved). */
+export function setRules(s: GameState, ids: string[], shifterId = s.players[s.players.length - 1].id) {
+  s.shifts = ids.map((chosen, index) => ({ index, shifterId, options: [chosen], chosen, bargainUntil: 0, pickDeadline: 0 }));
+}
+
+/** Everyone passes until the phase changes or `rounds` rounds have ended. */
+export function passRounds(s: GameState, rounds: number, now = T0) {
+  for (let r = 0; r < rounds && s.phase === 'playing'; r++)
+    for (let i = 0; i < s.players.length && s.phase === 'playing'; i++)
+      expectOk(dispatchPass(s, now));
+}
+
+import { dispatch } from '../src';
+function dispatchPass(s: GameState, now: number) {
+  return dispatch(s, s.turn!.playerId, { type: 'pass' }, now);
 }

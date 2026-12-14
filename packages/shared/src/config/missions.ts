@@ -78,8 +78,8 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
     name: 'The Tide Reader',
     target: 2,
     describe: () => 'Guess both hidden rules correctly.',
-    // Guesses stay secret until the reveal, so this can only be judged at the end.
-    judgedAtEnd: true,
+    // [RB] a right guess is revealed to the guesser at once, so this completes when met.
+    judgedAtEnd: false,
   },
 };
 

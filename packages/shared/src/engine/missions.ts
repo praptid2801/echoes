@@ -12,9 +12,9 @@ export interface MissionProgress {
   onTrack: boolean;
 }
 
-/** Correct guesses so far (secret until the reveal). */
+/** Correct guesses so far. The guesser is told at once [RB]; others are not. */
 export function correctGuesses(state: GameState, p: Player): number {
-  return p.guesses.filter((g, i) => g !== null && g === state.dealtRules[i]).length;
+  return p.guesses.filter((g, i) => g !== null && state.shifts[i]?.chosen != null && g === state.shifts[i].chosen).length;
 }
 
 export function missionProgress(state: GameState, p: Player): MissionProgress | null {
@@ -43,8 +43,9 @@ export function missionProgress(state: GameState, p: Player): MissionProgress | 
         Math.min(t, REALMS[r].kinds.filter((k) => visited.has(`${r}:${k.id}`)).length),
       );
       current = perRealm.reduce((a, b) => a + b, 0);
+      const target = t * PLAYABLE_REALMS.length;
       label = PLAYABLE_REALMS.map((r, i) => `${REALMS[r].name} ${perRealm[i]}/${t}`).join(' · ');
-      return { current, target: t * 3, label, done: current >= t * 3, onTrack: current >= t * 3 };
+      return { current, target, label, done: current >= target, onTrack: current >= target };
     }
     case 'thief':
       current = s.steals;
@@ -58,12 +59,10 @@ export function missionProgress(state: GameState, p: Player): MissionProgress | 
       current = s.trades;
       label = `${current} / ${t} trades`;
       break;
-    case 'tideReader': {
-      // Only whether guesses were made is shown: correctness stays hidden until the reveal.
-      const made = p.guesses.filter((g) => g !== null).length;
-      label = `${made} / ${t} guesses made (answers revealed at the end)`;
-      return { current: made, target: t, label, done: false, onTrack: false };
-    }
+    case 'tideReader':
+      current = correctGuesses(state, p);
+      label = `${current} / ${t} rules guessed correctly`;
+      break;
   }
   const met = current >= t;
   return { current, target: t, label, done: def.judgedAtEnd ? false : met, onTrack: met };
@@ -73,6 +72,5 @@ export function missionProgress(state: GameState, p: Player): MissionProgress | 
 export function missionMetAtEnd(state: GameState, p: Player): boolean {
   if (!p.missionId) return false;
   if (p.missionId === 'collectorsPath') return p.echoes >= MISSIONS.collectorsPath.target;
-  if (p.missionId === 'tideReader') return correctGuesses(state, p) >= MISSIONS.tideReader.target;
   return p.missionDone || (missionProgress(state, p)?.onTrack ?? false);
 }

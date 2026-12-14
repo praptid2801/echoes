@@ -1,5 +1,6 @@
 import type { GameConfig } from '../config/game';
 import type { CharacterId } from '../config/characters';
+import type { DiscoveryEffect } from '../config/discoveries';
 import type { MissionId } from '../config/missions';
 import type { RealmId } from '../config/realms';
 
@@ -17,7 +18,12 @@ export interface Thorn {
 export interface Tile extends Pos {
   realm: RealmId;
   kind: string;
+  /** damaged by harvesting */
   grey: boolean;
+  /** a glowing Echo dot: harvestable */
+  echo: boolean;
+  /** SECRET until found */
+  discovery: DiscoveryEffect | null;
   thorn: Thorn | null;
 }
 
@@ -34,6 +40,7 @@ export interface PlayerStats {
   /** blocks that cut into another player's reachable tiles (Gatekeeper) */
   blocksOnPlayers: number;
   trades: number;
+  discoveries: number;
   /** "realm:kind" keys the player has stood on or passed through */
   visited: string[];
 }
@@ -51,16 +58,25 @@ export interface Player {
   restored: number;
   /** tiles restored over the whole game (used when the Heart reaches 0) */
   restoredTotal: number;
-  /** points earned from restores this chapter (a Tide rule can change the value) */
+  /** points earned from restores this chapter (recorded per restore) */
   restorePointsEarned: number;
+  /** bloom bonus this chapter (public) */
+  bonusPoints: number;
+  /** Greedy Roots penalties this chapter (private) */
+  penaltyPoints: number;
   /** final scores of finished chapters */
   bankedScore: number;
   missionId: MissionId | null;
   /** latched true once a progress mission is met */
   missionDone: boolean;
-  /** guesses[i] = rule id guessed for Tide Shift i, or null */
+  /** guesses[i] = card id guessed for Tide Shift i ('calm' allowed), or null */
   guesses: (string | null)[];
+  /** Tide card ids this player knows are in force (as Shifter, by a right guess, or a carving) */
+  knownRules: string[];
+  /** one-shot perks from Discoveries */
+  perks: { restoreDiscount: number; solveBonus: number };
   lastStoleFrom: string | null;
+  lastChatAt: number;
   stats: PlayerStats;
 }
 
@@ -105,6 +121,25 @@ export interface TradeOffer {
   createdAt: number;
 }
 
+export interface TideShift {
+  /** 0 = after round 3, 1 = after round 6 */
+  index: number;
+  shifterId: string;
+  /** SECRET (Shifter only): the Tide cards offered */
+  options: string[];
+  /** SECRET: chosen card id, CALM_TIDE.id, or null while choosing */
+  chosen: string | null;
+  bargainUntil: number;
+  pickDeadline: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  from: string;
+  text: string;
+  at: number;
+}
+
 export interface HeartChange {
   delta: number;
   reason: string;
@@ -113,7 +148,7 @@ export interface HeartChange {
   at: number;
 }
 
-export type GamePhase = 'lobby' | 'playing' | 'chapterEnd' | 'gameOver';
+export type GamePhase = 'lobby' | 'playing' | 'tideShift' | 'chapterEnd' | 'gameOver';
 
 export interface ScoreBreakdown {
   playerId: string;
@@ -127,6 +162,8 @@ export interface ScoreBreakdown {
   missionPoints: number;
   correctGuesses: number;
   guessPoints: number;
+  bloomPoints: number;
+  penaltyPoints: number;
   chapterTotal: number;
   banked: number;
   total: number;
@@ -136,12 +173,13 @@ export interface ChapterResult {
   chapter: number;
   reason: 'rounds' | 'heartZero';
   heart: number;
+  bloomed: boolean;
   /** winners of the game so far (empty if the world fell silent and nobody restored) */
   winners: string[];
   winCondition: 'heartZero' | 'highestScore';
   scores: ScoreBreakdown[];
-  /** the Tide rules that were active, revealed */
-  revealedRules: string[];
+  /** the Tide Shifts, revealed: who shifted and what they chose */
+  shifts: { shifterId: string; chosen: string }[];
 }
 
 export interface Telemetry {
@@ -162,6 +200,8 @@ export interface GameState {
   board: Tile[];
   heartPos: Pos;
   heart: number;
+  /** the world bloomed this chapter (bonus is given once) */
+  bloomed: boolean;
   heartLog: HeartChange[];
   players: Player[];
   /** seat index of the first player each round */
@@ -169,11 +209,10 @@ export interface GameState {
   /** index into players of whose turn it is */
   turnIndex: number;
   turn: Turn | null;
-  /** rule ids dealt for this chapter, one per Tide Shift (secret) */
-  dealtRules: string[];
-  /** how many dealt rules are in force (0, 1 or 2) */
-  activeShifts: number;
+  /** this chapter's Tide Shifts (SECRET contents) */
+  shifts: TideShift[];
   trades: TradeOffer[];
+  chat: ChatMessage[];
   usedPuzzleIds: string[];
   result: ChapterResult | null;
   rngState: number;
@@ -194,33 +233,44 @@ export type Command =
   | { type: 'offerTrade'; to: string; give: number; want: number; note?: string }
   | { type: 'respondTrade'; tradeId: string; accept: boolean }
   | { type: 'cancelTrade'; tradeId: string }
-  | { type: 'guessRule'; shift: number; ruleId: string };
+  | { type: 'guessRule'; shift: number; ruleId: string }
+  | { type: 'chooseTide'; ruleId: string }
+  | { type: 'chat'; text: string };
 
 export type SystemCommand =
   | { type: 'turnTimeout' }
   | { type: 'puzzleTimeout' }
+  | { type: 'shiftTimeout' }
   | { type: 'continueChapter' }
   | { type: 'endGame' };
 
 /** Events drive animations and notifications. `audience` undefined = everyone. */
 export type GameEvent = { audience?: string[] } & (
-  | { kind: 'moved'; playerId: string; path: Pos[] }
+  | { kind: 'moved'; playerId: string; path: Pos[]; paid?: number }
   | { kind: 'harvested'; playerId: string; at: Pos; echoes: number }
   | { kind: 'heart'; delta: number; reason: string; value: number }
+  | { kind: 'bloom' }
   | { kind: 'puzzleStarted'; playerId: string; puzzleType: PuzzleType; task?: string }
   | { kind: 'puzzleResolved'; playerId: string; puzzleType: PuzzleType; solved: boolean; echoes: number }
   | { kind: 'restored'; playerId: string; at: Pos; points: number }
   | { kind: 'stole'; playerId: string; targetId: string; amount: number }
   | { kind: 'blocked'; playerId: string; at: Pos }
   | { kind: 'passed'; playerId: string; auto: boolean }
+  | { kind: 'discovery'; playerId: string; at: Pos; effect: string; detail?: string }
   | { kind: 'turnStarted'; playerId: string; round: number }
   | { kind: 'roundEnded'; round: number; tide: number }
   | { kind: 'thornsWithered'; at: Pos[] }
+  | { kind: 'echoesDrifted'; moves: { from: Pos; to: Pos }[] }
+  | { kind: 'hoardPenalty'; playerId: string; points: number }
+  | { kind: 'shiftStarted'; shift: number; shifterId: string; bargainUntil: number; pickDeadline: number }
   | { kind: 'tideShift'; shift: number }
+  | { kind: 'ruleRevealed'; playerId: string; ruleId: string; source: 'shifter' | 'guess' | 'carving' }
+  | { kind: 'guessResult'; playerId: string; shift: number; correct: boolean }
   | { kind: 'tradeOffered'; trade: TradeOffer }
   | { kind: 'tradeResolved'; tradeId: string; from: string; to: string; accepted: boolean; give: number; want: number }
   | { kind: 'tradeCancelled'; tradeId: string }
   | { kind: 'ruleGuessed'; playerId: string; shift: number }
+  | { kind: 'chat'; message: ChatMessage }
   | { kind: 'missionComplete'; playerId: string }
   /** anonymous public hint that someone's secret mission was fulfilled */
   | { kind: 'missionWhisper' }

@@ -1,5 +1,5 @@
 import { CHARACTERS } from '../config/characters';
-import { TIDE_RULES, type TideModifiers, type TideRuleDef } from '../config/tideRules';
+import { TIDE_RULES, type TideRuleDef } from '../config/tideRules';
 import type { RealmId } from '../config/realms';
 import type { GameState, Player } from './types';
 
@@ -8,80 +8,69 @@ export interface EffectiveRules {
   moveRange: number;
   harvestEchoes: number;
   harvestHeartCost: number;
+  harvestToHeart: number;
   solveEchoes: number;
   restoreCost: number;
   restorePoints: number;
   stealAmount: number;
-  stealDisabled: boolean;
-  blockDisabled: boolean;
-  tidePerRound: number;
-  harvestBannedRealms: RealmId[];
+  puzzleTimeMultiplier: number;
+  enterCosts: { realm: RealmId; echoes: number }[];
+  echoMigration: boolean;
+  hoardLimit: { above: number; penalty: number } | null;
+  tradeBannedRealms: RealmId[];
+  emojiOnlyRealms: RealmId[];
 }
 
 export function ruleById(id: string): TideRuleDef | undefined {
   return TIDE_RULES.find((r) => r.id === id);
 }
 
-/** Tide rules currently in force (secret: never send these ids to clients mid-chapter). */
+/** Tide cards currently in force (SECRET: never broadcast these mid-chapter). */
 export function activeRules(state: GameState): TideRuleDef[] {
-  return state.dealtRules
-    .slice(0, state.activeShifts)
-    .map(ruleById)
+  return state.shifts
+    .map((s) => (s.chosen ? ruleById(s.chosen) : undefined))
     .filter((r): r is TideRuleDef => !!r);
 }
 
-function combinedModifiers(state: GameState): Required<TideModifiers> {
-  const m: Required<TideModifiers> = {
-    moveRangeDelta: 0,
-    harvestEchoesDelta: 0,
-    harvestHeartCostDelta: 0,
-    solveEchoesDelta: 0,
-    restoreCostDelta: 0,
-    restorePointsDelta: 0,
-    stealDisabled: false,
-    blockDisabled: false,
-    tidePerRoundDelta: 0,
-    harvestBannedRealms: [],
-  };
-  for (const r of activeRules(state)) {
-    const x = r.modifiers;
-    m.moveRangeDelta += x.moveRangeDelta ?? 0;
-    m.harvestEchoesDelta += x.harvestEchoesDelta ?? 0;
-    m.harvestHeartCostDelta += x.harvestHeartCostDelta ?? 0;
-    m.solveEchoesDelta += x.solveEchoesDelta ?? 0;
-    m.restoreCostDelta += x.restoreCostDelta ?? 0;
-    m.restorePointsDelta += x.restorePointsDelta ?? 0;
-    m.stealDisabled ||= !!x.stealDisabled;
-    m.blockDisabled ||= !!x.blockDisabled;
-    m.tidePerRoundDelta += x.tidePerRoundDelta ?? 0;
-    m.harvestBannedRealms.push(...(x.harvestBannedRealms ?? []));
-  }
-  return m;
-}
-
 /**
- * Base config → character ability → active Tide rules. Character abilities replace
- * the base value; Tide rules then adjust the result for everyone.
+ * Base config → character ability → active Tide cards. Character abilities replace
+ * the base value; Tide cards then adjust the result for everyone.
  */
 export function effectiveRules(state: GameState, player: Player | null): EffectiveRules {
   const c = state.config;
   const o = player?.character ? CHARACTERS[player.character].overrides : {};
-  const m = combinedModifiers(state);
-  return {
-    moveRange: Math.max(1, (o.moveRange ?? c.moveRange) + m.moveRangeDelta),
-    harvestEchoes: Math.max(0, c.harvestEchoes + m.harvestEchoesDelta),
-    harvestHeartCost: Math.max(0, c.harvestHeartCost + m.harvestHeartCostDelta),
-    solveEchoes: Math.max(0, (o.solveEchoes ?? c.solveEchoes) + m.solveEchoesDelta),
-    restoreCost: Math.max(1, (o.restoreCost ?? c.restoreCost) + m.restoreCostDelta),
-    restorePoints: Math.max(0, c.restorePoints + m.restorePointsDelta),
-    stealAmount: Math.max(0, o.stealAmount ?? c.stealAmount),
-    stealDisabled: m.stealDisabled,
-    blockDisabled: m.blockDisabled,
-    tidePerRound: Math.max(0, c.tidePerRound + m.tidePerRoundDelta),
-    harvestBannedRealms: m.harvestBannedRealms,
+  const e: EffectiveRules = {
+    moveRange: o.moveRange ?? c.moveRange,
+    harvestEchoes: c.harvestEchoes,
+    harvestHeartCost: c.harvestHeartCost,
+    harvestToHeart: 0,
+    solveEchoes: o.solveEchoes ?? c.solveEchoes,
+    restoreCost: o.restoreCost ?? c.restoreCost,
+    restorePoints: c.restorePoints,
+    stealAmount: o.stealAmount ?? c.stealAmount,
+    puzzleTimeMultiplier: 1,
+    enterCosts: [],
+    echoMigration: false,
+    hoardLimit: null,
+    tradeBannedRealms: [],
+    emojiOnlyRealms: [],
   };
+  for (const r of activeRules(state)) {
+    const m = r.modifiers;
+    e.harvestEchoes += m.harvestEchoesDelta ?? 0;
+    e.harvestHeartCost += m.harvestHeartCostDelta ?? 0;
+    e.harvestToHeart += m.harvestToHeart ?? 0;
+    e.puzzleTimeMultiplier *= m.puzzleTimeMultiplier ?? 1;
+    if (m.enterCost) e.enterCosts.push(m.enterCost);
+    e.echoMigration ||= !!m.echoMigration;
+    if (m.hoardLimit) e.hoardLimit = m.hoardLimit;
+    e.tradeBannedRealms.push(...(m.tradeBannedRealms ?? []));
+    e.emojiOnlyRealms.push(...(m.emojiOnlyRealms ?? []));
+  }
+  e.harvestToHeart = Math.min(e.harvestToHeart, e.harvestEchoes);
+  return e;
 }
 
-export function startEchoes(state: GameState, player: Player): number {
+export function startEchoes(_state: GameState, player: Player): number {
   return player.character ? CHARACTERS[player.character].overrides.startEchoes ?? 0 : 0;
 }

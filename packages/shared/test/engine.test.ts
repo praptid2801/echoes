@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   addPlayer,
   chooseCharacter,
+  chooseShifter,
   createGame,
   dispatch,
+  DISCOVERIES,
   generateBoard,
   getPlayer,
   legalActions,
@@ -19,20 +21,22 @@ import {
   type GameState,
 } from '../src';
 import { drawPuzzle } from '../src/puzzles';
-import { expectOk, findTile, giveTurn, place, setup, T0, tile } from './helpers';
+import { expectOk, findTile, giveTurn, passRounds, place, setRules, setup, T0, tile } from './helpers';
 
 const H = (s: GameState) => s.heartPos;
 
 describe('setup and lobby', () => {
-  it('builds a 7x7 board with the Heart in the centre and 3 realms of 3 kinds each', () => {
+  it('builds a 7x7 board: Heart in the centre, 2 realms of 24 tiles with 3 kinds each, all glowing', () => {
     const s = createGame('X', 1);
     expect(s.board).toHaveLength(49);
     expect(tile(s, { x: 3, y: 3 }).realm).toBe('heart');
-    for (const realm of ['forest', 'drowned', 'mistveil']) {
+    for (const realm of ['forest', 'drowned']) {
       const tiles = s.board.filter((t) => t.realm === realm);
-      expect(tiles.length).toBe(16);
+      expect(tiles.length).toBe(24);
       expect(new Set(tiles.map((t) => t.kind)).size).toBe(3);
+      expect(tiles.every((t) => t.echo)).toBe(true);
     }
+    expect(s.board.filter((t) => t.discovery).length).toBe(s.config.discoveryTiles);
   });
 
   it('reshuffles into a different layout with a different seed', () => {
@@ -41,11 +45,25 @@ describe('setup and lobby', () => {
     expect(a).not.toBe(b);
   });
 
-  it('rejects duplicate characters, full rooms and joining after start', () => {
-    const s = createGame('X', 1, { maxPlayers: 2 });
+  it('[RB] needs 3 to 5 players', () => {
+    const s = createGame('X', 1);
+    for (const [i, c] of (['keeper', 'trickster'] as const).entries()) {
+      expectOk(addPlayer(s, `p${i}`, `P${i}`));
+      expectOk(chooseCharacter(s, `p${i}`, c));
+    }
+    expect(startGame(s, T0).ok).toBe(false);
+    expectOk(addPlayer(s, 'p2', 'P2'));
+    expectOk(chooseCharacter(s, 'p2', 'collector'));
+    expectOk(startGame(s, T0));
+    const full = createGame('Y', 1);
+    for (let i = 0; i < 5; i++) expectOk(addPlayer(full, `p${i}`, `P${i}`));
+    expect(addPlayer(full, 'p5', 'P5').ok).toBe(false);
+  });
+
+  it('rejects duplicate characters and joining after start', () => {
+    const s = createGame('X', 1, { minPlayers: 2 });
     expectOk(addPlayer(s, 'a', 'Asha'));
     expectOk(addPlayer(s, 'b', 'Ben'));
-    expect(addPlayer(s, 'c', 'Cleo').ok).toBe(false);
     expectOk(chooseCharacter(s, 'a', 'keeper'));
     expect(chooseCharacter(s, 'b', 'keeper').ok).toBe(false);
     expect(startGame(s, T0).ok).toBe(false); // Ben has no character
@@ -54,15 +72,10 @@ describe('setup and lobby', () => {
     expect(addPlayer(s, 'd', 'Dev').ok).toBe(false);
   });
 
-  it('needs at least two players', () => {
-    const s = createGame('X', 1);
-    expectOk(addPlayer(s, 'a', 'Asha'));
-    expectOk(chooseCharacter(s, 'a', 'keeper'));
-    expect(startGame(s, T0).ok).toBe(false);
-  });
-
-  it('deals each player a different secret mission and starts everyone on the Heart', () => {
+  it('[RB] the Heart starts at 6 of 12; everyone starts on the Heart with a different secret mission', () => {
     const s = setup(['collector', 'wanderer', 'keeper', 'archivist', 'trickster']);
+    expect(s.heart).toBe(6);
+    expect(s.config.heartMax).toBe(12);
     const missions = s.players.map((p) => p.missionId);
     expect(new Set(missions).size).toBe(5);
     missions.forEach((m) => expect(MISSION_IDS).toContain(m));
@@ -142,9 +155,7 @@ describe('movement', () => {
   it('does not allow a second move, or moving onto/through thorns', () => {
     const s = setup(['keeper', 'collector']);
     place(s, 'p0', { x: 0, y: 0 });
-    tile(s, { x: 1, y: 0 }).thorn = { by: 'p1', expiresAfterRound: 9 };
-    tile(s, { x: 1, y: 1 }).thorn = { by: 'p1', expiresAfterRound: 9 };
-    tile(s, { x: 0, y: 1 }).thorn = { by: 'p1', expiresAfterRound: 9 };
+    for (const p of [{ x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]) tile(s, p).thorn = { by: 'p1', expiresAfterRound: 9 };
     giveTurn(s, 'p0');
     expect(dispatch(s, 'p0', { type: 'move', to: { x: 1, y: 0 } }, T0).ok).toBe(false);
     expect(dispatch(s, 'p0', { type: 'move', to: { x: 2, y: 0 } }, T0).ok).toBe(false); // walled in
@@ -159,20 +170,18 @@ describe('movement', () => {
     expect(dispatch(s, 'p1', { type: 'move', to: { x: 2, y: 2 } }, T0).ok).toBe(false);
   });
 
-  it('records the realm kinds passed through (Explorer)', () => {
+  it('records the realm kinds stepped on (Explorer)', () => {
     const s = setup(['keeper', 'collector']);
     place(s, 'p0', { x: 0, y: 0 });
     giveTurn(s, 'p0');
     expectOk(dispatch(s, 'p0', { type: 'move', to: { x: 2, y: 0 } }, T0));
-    const p = getPlayer(s, 'p0')!;
-    const through = [tile(s, { x: 2, y: 0 })];
-    for (const t of through) expect(p.stats.visited).toContain(`${t.realm}:${t.kind}`);
-    expect(p.stats.visited.length).toBeGreaterThanOrEqual(1);
+    const t = tile(s, { x: 2, y: 0 });
+    expect(getPlayer(s, 'p0')!.stats.visited).toContain(`${t.realm}:${t.kind}`);
   });
 });
 
-describe('Harvest', () => {
-  it('+2 Echoes, Heart −1 with the harvester named, tile turns grey, turn ends', () => {
+describe('Harvest and Echo dots', () => {
+  it('+2 Echoes, Heart −1 with the harvester named, tile turns grey and loses its dot, turn ends', () => {
     const s = setup(['keeper', 'collector']);
     const t = findTile(s, (t) => t.realm === 'forest');
     place(s, 'p0', t);
@@ -182,17 +191,21 @@ describe('Harvest', () => {
     expect(getPlayer(s, 'p0')!.echoes).toBe(2);
     expect(s.heart).toBe(heart - 1);
     expect(tile(s, t).grey).toBe(true);
+    expect(tile(s, t).echo).toBe(false);
     expect(s.heartLog.at(-1)).toMatchObject({ delta: -1, reason: 'Player0 harvested' });
     expect(r.events.some((e) => e.kind === 'turnStarted' && e.playerId === 'p1')).toBe(true);
   });
 
-  it('cannot harvest a grey tile or the Heart', () => {
+  it('cannot harvest a grey tile, a tile without a dot, or the Heart', () => {
     const s = setup(['keeper', 'collector']);
     giveTurn(s, 'p0');
     expect(dispatch(s, 'p0', { type: 'harvest' }, T0).ok).toBe(false); // on the Heart
     const t = findTile(s, (t) => t.realm === 'drowned');
-    t.grey = true;
     place(s, 'p0', t);
+    t.echo = false;
+    expect(dispatch(s, 'p0', { type: 'harvest' }, T0).ok).toBe(false);
+    t.echo = true;
+    t.grey = true;
     expect(dispatch(s, 'p0', { type: 'harvest' }, T0).ok).toBe(false);
   });
 });
@@ -203,10 +216,8 @@ describe('Solve and puzzles', () => {
     giveTurn(s, 'p0');
     expectOk(dispatch(s, 'p0', { type: 'solve', puzzleType: 'riddle' }, T0));
     const answer = s.turn!.puzzle!.answer;
-    const priv = JSON.stringify(privateView(s, 'p0'));
-    const pub = JSON.stringify(publicView(s));
-    expect(priv).not.toContain('"answer"');
-    expect(pub).not.toContain('"answer"');
+    expect(JSON.stringify(privateView(s, 'p0'))).not.toContain('"answer"');
+    expect(JSON.stringify(publicView(s))).not.toContain('"answer"');
     const wrong = String((Number(answer) + 1) % 4);
     expectOk(dispatch(s, 'p0', { type: 'puzzleAnswer', answer: wrong }, T0 + 1000));
     expect(getPlayer(s, 'p0')!.echoes).toBe(0);
@@ -268,11 +279,11 @@ describe('Solve and puzzles', () => {
 });
 
 describe('Restore', () => {
-  it('spends 2, Heart +1 with a reason, scores 2, tile regains colour', () => {
+  it('spends 2, Heart +1 with a reason, scores 2, tile regains colour and its Echo dot', () => {
     const s = setup(['collector', 'keeper']);
-    s.heart = 5;
-    const t = findTile(s, (t) => t.realm === 'mistveil');
+    const t = findTile(s, (t) => t.realm === 'drowned');
     t.grey = true;
+    t.echo = false;
     place(s, 'p0', t);
     giveTurn(s, 'p0');
     expectOk(dispatch(s, 'p0', { type: 'restore', at: t }, T0));
@@ -280,8 +291,9 @@ describe('Restore', () => {
     expect(p.echoes).toBe(1);
     expect(p.restored).toBe(1);
     expect(p.restorePointsEarned).toBe(2);
-    expect(s.heart).toBe(6);
+    expect(s.heart).toBe(7);
     expect(tile(s, t).grey).toBe(false);
+    expect(tile(s, t).echo).toBe(true);
     expect(s.heartLog.at(-1)!.delta).toBe(1);
     expect(s.heartLog.at(-1)!.reason).toMatch(/Player0 restored/);
   });
@@ -294,31 +306,19 @@ describe('Restore', () => {
     getPlayer(s, 'p0')!.echoes = 1;
     giveTurn(s, 'p0');
     const before = JSON.stringify(s);
-    const r = dispatch(s, 'p0', { type: 'restore', at: t }, T0);
-    expect(r.ok).toBe(false);
+    expect(dispatch(s, 'p0', { type: 'restore', at: t }, T0).ok).toBe(false);
     expect(JSON.stringify(s)).toBe(before);
   });
 
   it('only restores grey tiles within reach (own or adjacent)', () => {
     const s = setup(['collector', 'keeper']);
-    const t = tile(s, { x: 0, y: 0 });
     place(s, 'p0', { x: 0, y: 0 });
     giveTurn(s, 'p0');
-    expect(dispatch(s, 'p0', { type: 'restore', at: t }, T0).ok).toBe(false); // not grey
+    expect(dispatch(s, 'p0', { type: 'restore', at: { x: 0, y: 0 } }, T0).ok).toBe(false); // not grey
     tile(s, { x: 3, y: 0 }).grey = true;
     expect(dispatch(s, 'p0', { type: 'restore', at: { x: 3, y: 0 } }, T0).ok).toBe(false); // too far
     tile(s, { x: 1, y: 1 }).grey = true;
     expectOk(dispatch(s, 'p0', { type: 'restore', at: { x: 1, y: 1 } }, T0));
-  });
-
-  it('cannot heal the Heart above its maximum', () => {
-    const s = setup(['collector', 'keeper']);
-    const t = findTile(s, (t) => t.realm === 'forest');
-    t.grey = true;
-    place(s, 'p0', t);
-    giveTurn(s, 'p0');
-    expectOk(dispatch(s, 'p0', { type: 'restore', at: t }, T0));
-    expect(s.heart).toBe(s.config.heartMax);
   });
 });
 
@@ -330,21 +330,20 @@ describe('Steal', () => {
     expect(dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0).ok).toBe(false);
   });
 
-  it('not from the same player two turns in a row, but again after a break', () => {
+  it('[PDF] not from the same player two turns in a row, but again after a break', () => {
     const s = setup(['keeper', 'collector', 'archivist']);
     getPlayer(s, 'p1')!.echoes = 3;
     getPlayer(s, 'p2')!.echoes = 3;
     giveTurn(s, 'p0');
     expectOk(dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0));
     giveTurn(s, 'p0');
-    const r = dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0);
-    expect(r.ok).toBe(false);
+    expect(dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0).ok).toBe(false);
     expect(legalActions(s, 'p0').steal.targets).toEqual(['p2']);
-    expectOk(dispatch(s, 'p0', { type: 'steal', targetId: 'p2' }, T0)); // a different player is fine
+    expectOk(dispatch(s, 'p0', { type: 'steal', targetId: 'p2' }, T0));
     giveTurn(s, 'p0');
-    expectOk(dispatch(s, 'p0', { type: 'pass' }, T0)); // a turn without stealing from p1...
+    expectOk(dispatch(s, 'p0', { type: 'pass' }, T0));
     giveTurn(s, 'p0');
-    expectOk(dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0)); // ...makes it legal again
+    expectOk(dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0));
   });
 
   it('cannot steal from a player with no Echoes', () => {
@@ -355,7 +354,7 @@ describe('Steal', () => {
 });
 
 describe('Block', () => {
-  it('can never block the Heart tile', () => {
+  it('[PDF] can never block the Heart tile', () => {
     const s = setup(['keeper', 'collector']);
     place(s, 'p0', { x: 2, y: 2 });
     giveTurn(s, 'p0');
@@ -364,17 +363,18 @@ describe('Block', () => {
     if (!r.ok) expect(r.error).toMatch(/Heart/);
   });
 
-  it('only within 2 steps; nobody can enter during the next round; then it withers', () => {
+  it('only within 2 steps; nobody can enter for a round; then it withers', () => {
     const s = setup(['keeper', 'collector']);
     place(s, 'p0', { x: 0, y: 0 });
     giveTurn(s, 'p0');
     expect(dispatch(s, 'p0', { type: 'block', at: { x: 3, y: 0 } }, T0).ok).toBe(false);
     expectOk(dispatch(s, 'p0', { type: 'block', at: { x: 2, y: 2 } }, T0));
-    expect(tile(s, { x: 2, y: 2 }).thorn!.expiresAfterRound).toBe(s.round + 1);
     expect(reachable(s.board, 7, H(s), 2).has('2,2')).toBe(false);
+    passRounds(s, 2);
+    expect(tile(s, { x: 2, y: 2 }).thorn).toBeNull();
   });
 
-  it('counts toward the Gatekeeper only when it cuts into another player\'s reach', () => {
+  it("counts toward the Gatekeeper only when it cuts into another player's reach", () => {
     const s = setup(['keeper', 'collector']);
     place(s, 'p0', { x: 0, y: 0 });
     place(s, 'p1', { x: 6, y: 6 });
@@ -398,7 +398,7 @@ describe('Trading', () => {
     expect(privateView(s, 'p2')!.tradesIn).toHaveLength(0);
     expect(getPlayer(s, 'p1')!.echoes).toBe(0); // nothing moves before acceptance
     const id = s.trades[0].id;
-    expect(dispatch(s, 'p0', { type: 'respondTrade', tradeId: id, accept: true }, T0).ok).toBe(false); // only receiver
+    expect(dispatch(s, 'p0', { type: 'respondTrade', tradeId: id, accept: true }, T0).ok).toBe(false);
     expect(dispatch(s, 'p2', { type: 'respondTrade', tradeId: id, accept: true }, T0).ok).toBe(false);
     expectOk(dispatch(s, 'p1', { type: 'respondTrade', tradeId: id, accept: true }, T0));
     expect(getPlayer(s, 'p0')!.echoes).toBe(1);
@@ -422,35 +422,49 @@ describe('Trading', () => {
     expect(dispatch(s, 'p0', { type: 'offerTrade', to: 'p0', give: 1, want: 0 }, T0).ok).toBe(false);
     expectOk(dispatch(s, 'p0', { type: 'offerTrade', to: 'p1', give: 1, want: 2 }, T0));
     expect(dispatch(s, 'p0', { type: 'offerTrade', to: 'p1', give: 1, want: 0 }, T0).ok).toBe(false); // one at a time
-    expect(dispatch(s, 'p1', { type: 'respondTrade', tradeId: s.trades[0].id, accept: true }, T0).ok).toBe(false); // p1 has 0
+    expect(dispatch(s, 'p1', { type: 'respondTrade', tradeId: s.trades[0].id, accept: true }, T0).ok).toBe(false);
     expect(s.trades).toHaveLength(1); // still open; p1 can reject
   });
 
   it('can happen when it is not your turn', () => {
     const s = setup(['collector', 'keeper', 'archivist']);
-    const notCurrent = s.players.find((p) => p.id !== s.turn!.playerId && p.echoes > 0) ?? getPlayer(s, 'p0')!;
-    const other = s.players.find((p) => p.id !== notCurrent.id)!;
-    expectOk(dispatch(s, notCurrent.id, { type: 'offerTrade', to: other.id, give: 1, want: 0 }, T0));
+    const other = s.players.find((p) => p.id !== 'p0')!;
+    giveTurn(s, other.id);
+    expectOk(dispatch(s, 'p0', { type: 'offerTrade', to: other.id, give: 1, want: 0 }, T0));
   });
 });
 
-describe('Heart and the rising tide', () => {
-  function playRound(s: GameState) {
-    const n = s.players.length;
-    for (let i = 0; i < n && s.phase === 'playing'; i++) expectOk(dispatch(s, s.turn!.playerId, { type: 'pass' }, T0));
-  }
-
-  it('the tide takes 1 every round, logged separately from harvesting', () => {
+describe('Heart, rising tide and bloom [RB]', () => {
+  it('the tide takes 1 every 2 rounds, logged separately from harvesting', () => {
     const s = setup(['keeper', 'collector']);
     const first = s.turn!.playerId;
-    const t = findTile(s, (t) => t.realm === 'forest');
-    place(s, first, t);
+    place(s, first, findTile(s, (t) => t.realm === 'forest'));
     expectOk(dispatch(s, first, { type: 'harvest' }, T0));
     expectOk(dispatch(s, s.turn!.playerId, { type: 'pass' }, T0));
-    const reasons = s.heartLog.map((h) => h.reason);
-    expect(reasons).toEqual([`${getPlayer(s, first)!.name} harvested`, 'The tide is rising']);
-    expect(s.heart).toBe(s.config.heartStart - 2);
     expect(s.round).toBe(2);
+    expect(s.heartLog.map((h) => h.reason)).toEqual([`${getPlayer(s, first)!.name} harvested`]);
+    passRounds(s, 1);
+    expect(s.heartLog.map((h) => h.reason)).toEqual([`${getPlayer(s, first)!.name} harvested`, 'The tide is rising']);
+    expect(s.heart).toBe(6 - 2);
+  });
+
+  it('reaching 12: the world blooms and everyone gets 2 bonus points, once', () => {
+    const s = setup(['collector', 'keeper', 'trickster']);
+    s.heart = 11;
+    const t = findTile(s, (t) => t.realm === 'forest');
+    t.grey = true;
+    place(s, 'p0', t);
+    giveTurn(s, 'p0');
+    const r = expectOk(dispatch(s, 'p0', { type: 'restore', at: t }, T0));
+    expect(r.events.some((e) => e.kind === 'bloom')).toBe(true);
+    expect(s.heart).toBe(12);
+    s.players.forEach((p) => expect(p.bonusPoints).toBe(2));
+    s.heart = 11;
+    t.grey = true;
+    giveTurn(s, 'p0');
+    getPlayer(s, 'p0')!.echoes = 2;
+    expectOk(dispatch(s, 'p0', { type: 'restore', at: t }, T0));
+    s.players.forEach((p) => expect(p.bonusPoints).toBe(2));
   });
 
   it('ends the game immediately when the Heart reaches 0; most restored tiles wins', () => {
@@ -469,81 +483,255 @@ describe('Heart and the rising tide', () => {
     expect(dispatch(s, 'p1', { type: 'pass' }, T0).ok).toBe(false);
   });
 
-  it('if the world falls silent and nobody restored, nobody wins', () => {
+  it('if the world falls silent and nobody restored, nobody wins; ties share', () => {
     const s = setup(['keeper', 'collector']);
     s.heart = 1;
-    playRound(s);
+    passRounds(s, 2);
     expect(s.phase).toBe('gameOver');
     expect(s.result!.winners).toEqual([]);
-  });
-
-  it('ties for most restored share the win', () => {
-    const s = setup(['keeper', 'collector']);
-    s.heart = 1;
-    s.players.forEach((p) => (p.restoredTotal = 1));
-    playRound(s);
-    expect(s.result!.winners.sort()).toEqual(['p0', 'p1']);
+    const t = setup(['keeper', 'collector']);
+    t.heart = 1;
+    t.players.forEach((p) => (p.restoredTotal = 1));
+    passRounds(t, 2);
+    expect(t.result!.winners.sort()).toEqual(['p0', 'p1']);
   });
 });
 
-describe('Tide Shifts', () => {
-  function passRounds(s: GameState, rounds: number) {
-    for (let r = 0; r < rounds; r++)
-      for (let i = 0; i < s.players.length; i++) expectOk(dispatch(s, s.turn!.playerId, { type: 'pass' }, T0));
+describe('Tide Shifts [RB]', () => {
+  it('after round 3 the top restorer becomes the Shifter, sees 3 cards, and everyone else bargains for 30 s', () => {
+    const s = setup(['keeper', 'collector', 'trickster']);
+    getPlayer(s, 'p2')!.restored = 1;
+    passRounds(s, 3);
+    expect(s.phase).toBe('tideShift');
+    const pub = publicView(s);
+    expect(pub.shift!.shifterId).toBe('p2');
+    expect(pub.shift!.bargainUntil).toBe(T0 + 30_000);
+    const priv = privateView(s, 'p2')!;
+    expect(priv.shifting!.options).toHaveLength(3);
+    expect(privateView(s, 'p0')!.shifting).toBeNull();
+    for (const o of priv.shifting!.options) expect(JSON.stringify(pub)).not.toContain(o.id); // cards are secret
+    expect(dispatch(s, 'p0', { type: 'pass' }, T0).ok).toBe(false); // turns are paused...
+    expectOk(dispatch(s, 'p1', { type: 'offerTrade', to: 'p2', give: 2, want: 0, note: 'pick calm' }, T0)); // ...bribes are not
+    expectOk(dispatch(s, 'p0', { type: 'chat', text: 'please be kind' }, T0));
+  });
+
+  it('Shifter tie-break: fewer Echoes', () => {
+    const s = setup(['keeper', 'collector', 'trickster']);
+    s.players.forEach((p) => (p.restored = 1));
+    s.players.forEach((p, i) => (p.echoes = 5 - i));
+    expect(chooseShifter(s).id).toBe('p2');
+  });
+
+  it('the Shifter picks a card (or Calm Tide); it applies after bargaining; both stay until the end', () => {
+    const s = setup(['keeper', 'collector', 'trickster']);
+    passRounds(s, 3);
+    const shifter = s.shifts[0].shifterId;
+    const card = s.shifts[0].options[0];
+    const other = s.players.find((p) => p.id !== shifter)!.id;
+    expect(dispatch(s, other, { type: 'chooseTide', ruleId: card }, T0).ok).toBe(false);
+    expect(dispatch(s, shifter, { type: 'chooseTide', ruleId: 'not-offered' }, T0).ok).toBe(false);
+    expectOk(dispatch(s, shifter, { type: 'chooseTide', ruleId: card }, T0 + 1000));
+    expect(s.phase).toBe('tideShift'); // bargaining window still open
+    expect(system(s, { type: 'shiftTimeout' }, T0 + 5000).ok).toBe(false);
+    const r = expectOk(system(s, { type: 'shiftTimeout' }, T0 + 30_000));
+    expect(r.events.some((e) => e.kind === 'tideShift')).toBe(true);
+    expect(s.phase).toBe('playing');
+    expect(s.round).toBe(4);
+    expect(privateView(s, shifter)!.knownRules.map((k) => k.id)).toEqual([card]);
+    expect(privateView(s, other)!.knownRules).toEqual([]);
+    passRounds(s, 3);
+    expect(s.phase).toBe('tideShift');
+    expect(s.shifts[1].options).not.toContain(card); // a card can't be dealt twice in a chapter
+    const shifter2 = s.shifts[1].shifterId;
+    expectOk(dispatch(s, shifter2, { type: 'chooseTide', ruleId: 'calm' }, T0 + 31_000));
+    expect(s.phase).toBe('playing');
+    passRounds(s, 2);
+    expect(s.result!.shifts.map((x) => x.chosen)).toEqual([card, 'calm']);
+  });
+
+  it('if the Shifter never chooses, the tide stays calm', () => {
+    const s = setup(['keeper', 'collector', 'trickster']);
+    passRounds(s, 3);
+    expect(system(s, { type: 'shiftTimeout' }, T0 + 31_000).ok).toBe(false); // waiting for Shifter
+    expectOk(system(s, { type: 'shiftTimeout' }, T0 + 60_000));
+    expect(s.shifts[0].chosen).toBe('calm');
+  });
+
+  it('guess: once per shift, costs 1 Echo, right = 2 points and the rule revealed to you only', () => {
+    const s = setup(['collector', 'keeper', 'trickster']);
+    setRules(s, ['hollow-bargain'], 'p2');
+    expect(dispatch(s, 'p2', { type: 'guessRule', shift: 0, ruleId: 'hollow-bargain' }, T0).ok).toBe(false); // own shift
+    expect(dispatch(s, 'p1', { type: 'guessRule', shift: 0, ruleId: 'hollow-bargain' }, T0).ok).toBe(false); // no Echo
+    expect(dispatch(s, 'p0', { type: 'guessRule', shift: 1, ruleId: 'calm' }, T0).ok).toBe(false); // not happened
+    const r = expectOk(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'hollow-bargain' }, T0));
+    expect(r.events.find((e) => e.kind === 'guessResult')).toMatchObject({ correct: true, audience: ['p0'] });
+    expect(getPlayer(s, 'p0')!.echoes).toBe(2);
+    const v = privateView(s, 'p0')!;
+    expect(v.guessPointsEarned).toBe(2);
+    expect(v.knownRules.map((k) => k.id)).toEqual(['hollow-bargain']);
+    expect(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'calm' }, T0).ok).toBe(false); // once per shift
+  });
+
+  it('a wrong guess costs the Echo and reveals nothing', () => {
+    const s = setup(['collector', 'keeper']);
+    setRules(s, ['dimming-glow'], 'p1');
+    const r = expectOk(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'calm' }, T0));
+    expect(r.events.find((e) => e.kind === 'guessResult')).toMatchObject({ correct: false });
+    expect(privateView(s, 'p0')!.knownRules).toEqual([]);
+  });
+});
+
+describe('Tide cards change real gameplay [RB]', () => {
+  const onTile = (s: GameState, id: string, realm: 'forest' | 'drowned') => {
+    const t = findTile(s, (t) => t.realm === realm && t.echo && !t.grey);
+    place(s, id, t);
+    return t;
+  };
+
+  it('The Hollow Bargain: harvest gives 4, Heart −2', () => {
+    const s = setup(['keeper', 'collector']);
+    setRules(s, ['hollow-bargain']);
+    onTile(s, 'p0', 'forest');
+    giveTurn(s, 'p0');
+    expectOk(dispatch(s, 'p0', { type: 'harvest' }, T0));
+    expect(getPlayer(s, 'p0')!.echoes).toBe(4);
+    expect(s.heart).toBe(4);
+  });
+
+  it('The Shared Heart: 1 harvested Echo goes back to the Heart', () => {
+    const s = setup(['keeper', 'collector']);
+    setRules(s, ['shared-heart']);
+    onTile(s, 'p0', 'forest');
+    giveTurn(s, 'p0');
+    expectOk(dispatch(s, 'p0', { type: 'harvest' }, T0));
+    expect(getPlayer(s, 'p0')!.echoes).toBe(1);
+    expect(s.heart).toBe(6);
+    expect(s.heartLog.slice(-2).map((h) => h.delta)).toEqual([-1, 1]);
+  });
+
+  it('The Hungry Tide: ending a move on a Kingdom tile costs 1 Echo (none = cannot enter)', () => {
+    const s = setup(['keeper', 'collector']);
+    setRules(s, ['hungry-tide']);
+    const near = (realm: string) =>
+      s.board.find((t) => t.realm === realm && Math.max(Math.abs(t.x - 3), Math.abs(t.y - 3)) <= 2)!;
+    const k = near('drowned');
+    const f = near('forest');
+    giveTurn(s, 'p0');
+    expect(dispatch(s, 'p0', { type: 'move', to: k }, T0).ok).toBe(false);
+    expectOk(dispatch(s, 'p0', { type: 'move', to: f }, T0)); // forest is free
+    giveTurn(s, 'p1');
+    expectOk(dispatch(s, 'p1', { type: 'move', to: k }, T0));
+    expect(getPlayer(s, 'p1')!.echoes).toBe(2);
+  });
+
+  it('The Broken Current: no trading when either player stands on a Kingdom tile', () => {
+    const s = setup(['collector', 'keeper']);
+    setRules(s, ['broken-current']);
+    place(s, 'p1', findTile(s, (t) => t.realm === 'drowned'));
+    expect(dispatch(s, 'p0', { type: 'offerTrade', to: 'p1', give: 1, want: 0 }, T0).ok).toBe(false);
+    place(s, 'p1', findTile(s, (t) => t.realm === 'forest'));
+    expectOk(dispatch(s, 'p0', { type: 'offerTrade', to: 'p1', give: 1, want: 0 }, T0));
+    place(s, 'p1', findTile(s, (t) => t.realm === 'drowned'));
+    expect(dispatch(s, 'p1', { type: 'respondTrade', tradeId: s.trades[0].id, accept: true }, T0).ok).toBe(false);
+  });
+
+  it('The Silent Forest: players in the forest can only chat in emoji', () => {
+    const s = setup(['collector', 'keeper']);
+    setRules(s, ['silent-forest']);
+    place(s, 'p0', findTile(s, (t) => t.realm === 'forest'));
+    expect(dispatch(s, 'p0', { type: 'chat', text: 'help me' }, T0).ok).toBe(false);
+    expectOk(dispatch(s, 'p0', { type: 'chat', text: '🌊🙏' }, T0));
+    expectOk(dispatch(s, 'p1', { type: 'chat', text: 'from the Heart I can talk' }, T0));
+  });
+
+  it('The Greedy Roots: holding more than 6 Echoes costs 1 point each round, privately', () => {
+    const s = setup(['collector', 'keeper']);
+    setRules(s, ['greedy-roots']);
+    getPlayer(s, 'p0')!.echoes = 7;
+    getPlayer(s, 'p1')!.echoes = 6;
+    passRounds(s, 1);
+    expect(getPlayer(s, 'p0')!.penaltyPoints).toBe(1);
+    expect(getPlayer(s, 'p1')!.penaltyPoints).toBe(0);
+  });
+
+  it('The Great Migration: Echo dots drift to a new tile every round', () => {
+    const s = setup(['collector', 'keeper']);
+    setRules(s, ['great-migration']);
+    for (const t of s.board.filter((t) => t.realm !== 'heart').slice(0, 20)) t.echo = false; // room to drift
+    const before = s.board.map((t) => t.echo).join();
+    const dots = s.board.filter((t) => t.echo).length;
+    passRounds(s, 1);
+    expect(s.board.map((t) => t.echo).join()).not.toBe(before);
+    expect(s.board.filter((t) => t.echo).length).toBe(dots);
+  });
+
+  it('The Dimming Glow: puzzle timers are halved', () => {
+    const s = setup(['collector', 'keeper']);
+    setRules(s, ['dimming-glow']);
+    giveTurn(s, 'p0');
+    expectOk(dispatch(s, 'p0', { type: 'solve', puzzleType: 'riddle' }, T0));
+    expect(s.turn!.puzzle!.deadline - T0).toBe(20_000);
+  });
+
+  it('every card in the rule book exists', () => {
+    expect(TIDE_RULES.map((r) => r.name)).toEqual([
+      'The Silent Forest',
+      'The Hungry Tide',
+      'The Great Migration',
+      'The Greedy Roots',
+      'The Broken Current',
+      'The Shared Heart',
+      'The Hollow Bargain',
+      'The Dimming Glow',
+    ]);
+  });
+});
+
+describe('Discoveries', () => {
+  function discover(effect: (typeof DISCOVERIES)[number]['id'], prep?: (s: GameState) => void) {
+    const s = setup(['collector', 'keeper']);
+    const t = tile(s, { x: 1, y: 1 });
+    t.discovery = effect;
+    prep?.(s);
+    giveTurn(s, 'p0');
+    const r = expectOk(dispatch(s, 'p0', { type: 'move', to: { x: 1, y: 1 } }, T0));
+    expect(t.discovery).toBeNull();
+    expect(r.events.some((e) => e.kind === 'discovery')).toBe(true);
+    return { s, p: getPlayer(s, 'p0')! };
   }
 
-  it('shift 1 after round 3 and shift 2 after round 6, announced but not revealed', () => {
-    const s = setup(['keeper', 'collector']);
-    passRounds(s, 2);
-    expect(s.activeShifts).toBe(0);
-    const evs: string[] = [];
-    for (let i = 0; i < 2; i++) evs.push(...expectOk(dispatch(s, s.turn!.playerId, { type: 'pass' }, T0)).events.map((e) => e.kind));
-    expect(evs).toContain('tideShift');
-    expect(s.activeShifts).toBe(1);
-    const pub = JSON.stringify(publicView(s));
-    for (const id of s.dealtRules) expect(pub).not.toContain(id);
-    passRounds(s, 3);
-    expect(s.activeShifts).toBe(2);
-    expect(s.round).toBe(7);
+  it('Echo Cache gives 1 Echo; Whirlpool takes 1', () => {
+    expect(discover('echoCache').p.echoes).toBe(4);
+    expect(discover('whirlpool').p.echoes).toBe(2);
   });
 
-  it('a shift really changes gameplay (Still Hands disables Steal, Greedy Current doubles harvest cost)', () => {
-    const s = setup(['trickster', 'collector']);
-    s.dealtRules = ['still-hands', 'greedy-current'];
-    s.activeShifts = 1;
-    giveTurn(s, 'p0');
-    expect(dispatch(s, 'p0', { type: 'steal', targetId: 'p1' }, T0).ok).toBe(false);
-    s.activeShifts = 2;
-    place(s, 'p0', findTile(s, (t) => t.realm === 'forest'));
-    const before = s.heart;
-    expectOk(dispatch(s, 'p0', { type: 'harvest' }, T0));
-    expect(s.heart).toBe(before - 2);
+  it('Heart Spring heals the Heart with a reason', () => {
+    const { s } = discover('heartSpring');
+    expect(s.heart).toBe(7);
+    expect(s.heartLog.at(-1)!.reason).toMatch(/Heart Spring/);
   });
 
-  it('Heavy Water reduces movement for everyone, including the Wanderer', () => {
-    const s = setup(['wanderer', 'keeper']);
-    s.dealtRules = ['heavy-water', 'still-hands'];
-    s.activeShifts = 1;
-    place(s, 'p0', { x: 0, y: 0 });
-    giveTurn(s, 'p0');
-    expect(dispatch(s, 'p0', { type: 'move', to: { x: 3, y: 0 } }, T0).ok).toBe(false);
-    expectOk(dispatch(s, 'p0', { type: 'move', to: { x: 2, y: 0 } }, T0));
+  it('Lost Lantern makes the next restore 1 cheaper; Quiet Shell adds 1 to the next puzzle', () => {
+    expect(discover('lantern').p.perks.restoreDiscount).toBe(1);
+    expect(discover('quietShell').p.perks.solveBonus).toBe(1);
   });
 
-  it('guesses: only after a shift, cost 1 Echo, one per shift, worth 2 points when correct', () => {
-    const s = setup(['collector', 'keeper']);
-    s.dealtRules = ['clear-minds', 'sealed-deep'];
-    expect(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'clear-minds' }, T0).ok).toBe(false);
-    s.activeShifts = 1;
-    expect(dispatch(s, 'p1', { type: 'guessRule', shift: 0, ruleId: 'clear-minds' }, T0).ok).toBe(false); // no Echoes
-    expectOk(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'clear-minds' }, T0));
-    expect(getPlayer(s, 'p0')!.echoes).toBe(2);
-    expect(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'heavy-water' }, T0).ok).toBe(false);
-    // the guess is not revealed as right or wrong to anyone mid-game
-    const v = privateView(s, 'p0')!;
-    expect(v.guesses).toEqual(['clear-minds', null]);
-    expect(JSON.stringify(v)).not.toContain('correctGuesses');
-    expect(JSON.stringify(v)).not.toContain('dealtRules'); // which rules are active never leaks
+  it('Ancient Carving shows an active Tide card privately (or gives 1 Echo when calm)', () => {
+    expect(discover('carving').p.echoes).toBe(4);
+    const { p } = discover('carving', (s) => setRules(s, ['dimming-glow'], 'p1'));
+    expect(p.knownRules).toEqual(['dimming-glow']);
+  });
+
+  it('Seed Pod regrows the nearest grey tile; Hidden Current moves you', () => {
+    const { s } = discover('seedPod', (s) => (tile(s, { x: 0, y: 0 }).grey = true));
+    expect(tile(s, { x: 0, y: 0 }).grey).toBe(false);
+    const { p } = discover('current');
+    expect([p.x, p.y]).not.toEqual([1, 1]);
+  });
+
+  it('Discovery locations never reach any client', () => {
+    const s = createGame('X', 3);
+    expect(JSON.stringify(publicView(s))).not.toContain('discovery');
   });
 });
 
@@ -554,9 +742,8 @@ describe('Missions', () => {
     thief.missionId = 'thief';
     getPlayer(s, 'p1')!.echoes = 10;
     getPlayer(s, 'p2')!.echoes = 10;
-    const targets = ['p1', 'p2', 'p1'];
     let last: string[] = [];
-    for (const t of targets) {
+    for (const t of ['p1', 'p2', 'p1']) {
       giveTurn(s, 'p0');
       const r = expectOk(dispatch(s, 'p0', { type: 'steal', targetId: t }, T0));
       last = r.events.map((e) => e.kind);
@@ -582,13 +769,13 @@ describe('Missions', () => {
     expect(p.missionDone).toBe(true);
   });
 
-  it('Explorer needs all 3 kinds in each realm', () => {
+  it('Explorer needs all 3 kinds in each of the 2 realms', () => {
     const s = setup(['keeper', 'collector']);
     const p = getPlayer(s, 'p0')!;
     p.missionId = 'explorer';
-    p.stats.visited = ['forest:grove', 'forest:waterfall', 'forest:mushroom', 'drowned:reef', 'drowned:spire', 'drowned:kelp', 'mistveil:stones', 'mistveil:glowwood'];
+    p.stats.visited = ['forest:grove', 'forest:waterfall', 'forest:mushroom', 'drowned:reef', 'drowned:ruins'];
     expect(missionProgress(s, p)!.done).toBe(false);
-    p.stats.visited.push('mistveil:spiritpool');
+    p.stats.visited.push('drowned:kelp');
     expect(missionProgress(s, p)!.done).toBe(true);
   });
 
@@ -601,7 +788,18 @@ describe('Missions', () => {
     expect(missionProgress(s, p)!.done).toBe(false);
   });
 
-  it('Merchant counts completed trades for both sides; Gatekeeper and Restorer count', () => {
+  it('Tide Reader completes on the second right guess', () => {
+    const s = setup(['collector', 'keeper', 'trickster']);
+    const p = getPlayer(s, 'p0')!;
+    p.missionId = 'tideReader';
+    setRules(s, ['dimming-glow', 'calm'], 'p2');
+    expectOk(dispatch(s, 'p0', { type: 'guessRule', shift: 0, ruleId: 'dimming-glow' }, T0));
+    expect(p.missionDone).toBe(false);
+    expectOk(dispatch(s, 'p0', { type: 'guessRule', shift: 1, ruleId: 'calm' }, T0));
+    expect(p.missionDone).toBe(true);
+  });
+
+  it('Merchant counts completed trades', () => {
     const s = setup(['collector', 'keeper']);
     const a = getPlayer(s, 'p0')!;
     a.missionId = 'merchant';
@@ -612,7 +810,7 @@ describe('Missions', () => {
     expect(a.missionDone).toBe(true);
   });
 
-  it('mission text is only in the owner\'s private view', () => {
+  it("mission text is only in the owner's private view", () => {
     const s = setup(['collector', 'keeper']);
     const v0 = privateView(s, 'p0')!;
     expect(v0.mission?.name).toBeTruthy();
@@ -625,60 +823,68 @@ describe('Missions', () => {
 describe('end of chapter, scoring and the next chapter', () => {
   function playToEnd(s: GameState) {
     let guard = 0;
-    while (s.phase === 'playing' && guard++ < 500) expectOk(dispatch(s, s.turn!.playerId, { type: 'pass' }, T0));
+    while ((s.phase === 'playing' || s.phase === 'tideShift') && guard++ < 500) {
+      if (s.phase === 'tideShift') {
+        const sh = s.shifts.at(-1)!;
+        expectOk(dispatch(s, sh.shifterId, { type: 'chooseTide', ruleId: 'calm' }, sh.bargainUntil));
+      } else expectOk(dispatch(s, s.turn!.playerId, { type: 'pass' }, T0));
+    }
   }
 
-  it('a full 8-round game ends with a chapter result, Echo points halved when the Heart is low', () => {
-    const s = setup(['collector', 'keeper'], { heartStart: 10, heartMax: 10 });
+  it('a full 8-round game: 2 Tide Shifts, tide −4, Echo points halved when the Heart ends below 4', () => {
+    const s = setup(['collector', 'keeper', 'trickster']);
     playToEnd(s);
     expect(s.phase).toBe('chapterEnd');
     expect(s.round).toBe(8);
-    expect(s.heart).toBe(2); // 10 − 8 rounds of tide
+    expect(s.shifts).toHaveLength(2);
+    expect(s.heart).toBe(2); // 6 − 4 tides
     const collector = s.result!.scores.find((x) => x.playerId === 'p0')!;
     expect(collector.echoesHalved).toBe(true);
     expect(collector.echoPoints).toBe(1); // floor(3 / 2)
   });
 
-  it('scores: Echoes + 2 per restore + 3 mission + 2 per correct guess', () => {
-    const s = setup(['collector', 'keeper']);
+  it('scores: Echoes + 2 per restore + 3 mission + 2 per right guess + bloom − penalties', () => {
+    const s = setup(['collector', 'keeper'], { shiftAfterRounds: [] });
+    s.heart = 10;
     const p = getPlayer(s, 'p0')!;
     p.echoes = 7;
     p.restorePointsEarned = 4;
     p.restored = 2;
     p.missionId = 'collectorsPath';
-    s.dealtRules = ['clear-minds', 'sealed-deep'];
-    p.guesses = ['clear-minds', 'heavy-water'];
-    s.activeShifts = 2;
-    playToEnd(s);
+    p.bonusPoints = 2;
+    p.penaltyPoints = 1;
+    setRules(s, ['hollow-bargain', 'dimming-glow'], 'p1');
+    p.guesses = ['calm', 'dimming-glow'];
+    passRounds(s, 8);
     const sc = s.result!.scores.find((x) => x.playerId === 'p0')!;
     expect(sc.echoPoints).toBe(7);
     expect(sc.restorePoints).toBe(4);
     expect(sc.missionPoints).toBe(3);
     expect(sc.guessPoints).toBe(2);
-    expect(sc.chapterTotal).toBe(16);
+    expect(sc.bloomPoints).toBe(2);
+    expect(sc.penaltyPoints).toBe(1);
+    expect(sc.chapterTotal).toBe(17);
     expect(s.result!.winners).toEqual(['p0']);
-    expect(s.result!.revealedRules).toEqual(['clear-minds', 'sealed-deep']);
   });
 
   it('tie-break: total, then tiles restored, then mission; otherwise shared', () => {
-    const s = setup(['keeper', 'archivist']);
+    const s = setup(['keeper', 'archivist'], { shiftAfterRounds: [] });
+    s.heart = 10;
     s.players.forEach((p) => {
       p.echoes = 4;
       p.missionId = 'thief';
     });
     getPlayer(s, 'p1')!.restoredTotal = 1;
-    playToEnd(s);
+    passRounds(s, 8);
     expect(s.result!.winners).toEqual(['p1']);
   });
 
-  it('next chapter: scores and Heart carry over, map reshuffles, new missions and Tide rules', () => {
-    const s = setup(['collector', 'keeper', 'trickster']);
+  it('next chapter: scores and Heart carry over, map reshuffles, new missions and fresh Tide cards', () => {
+    const s = setup(['collector', 'keeper', 'trickster'], { heartStart: 10 });
     playToEnd(s);
     const heart = s.heart;
     const totals = Object.fromEntries(s.result!.scores.map((x) => [x.playerId, x.total]));
     const oldBoard = s.board.map((t) => t.realm + t.kind).join();
-    const oldRules = s.dealtRules.slice();
-    const oldMissions = s.players.map((p) => p.missionId).join();
     expectOk(system(s, { type: 'continueChapter' }, T0));
     expect(s.chapter).toBe(2);
     expect(s.round).toBe(1);
@@ -686,10 +892,8 @@ describe('end of chapter, scoring and the next chapter', () => {
     expect(s.heart).toBe(heart);
     s.players.forEach((p) => expect(p.bankedScore).toBe(totals[p.id]));
     expect(s.board.map((t) => t.realm + t.kind).join()).not.toBe(oldBoard);
-    expect(s.dealtRules.some((r) => oldRules.includes(r))).toBe(false);
-    expect(s.activeShifts).toBe(0);
-    expect(s.players.every((p) => p.missionId)).toBe(true);
-    void oldMissions; // missions are re-dealt randomly; they may coincide by chance
+    expect(s.shifts).toEqual([]);
+    expect(s.players.every((p) => p.missionId && p.knownRules.length === 0)).toBe(true);
     expect(getPlayer(s, 'p0')!.echoes).toBe(3); // Collector starts each chapter with 3
   });
 
@@ -707,15 +911,5 @@ describe('end of chapter, scoring and the next chapter', () => {
     const r = expectOk(system(s, { type: 'turnTimeout' }, T0 + 200_000));
     expect(r.events.find((e) => e.kind === 'passed')).toMatchObject({ playerId: first, auto: true });
     expect(s.turn!.playerId).not.toBe(first);
-  });
-});
-
-describe('Tide rule pool', () => {
-  it('every rule has a guess label, reveal text and at least one modifier', () => {
-    for (const r of TIDE_RULES) {
-      expect(r.guessLabel).toBeTruthy();
-      expect(r.revealText).toBeTruthy();
-      expect(Object.keys(r.modifiers).length).toBeGreaterThan(0);
-    }
   });
 });
