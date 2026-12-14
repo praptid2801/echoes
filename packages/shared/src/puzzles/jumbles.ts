@@ -1,0 +1,71 @@
+/** Letter jumble pool: world-themed words with a gentle hint. */
+export interface JumbleItem {
+  id: string;
+  word: string;
+  hint: string;
+  tier: number;
+}
+
+const raw: [string, string][] = [
+  ['CORAL', 'It builds reefs, slowly'],
+  ['TIDES', 'They rise and fall twice a day'],
+  ['FOREST', 'Many trees, one realm'],
+  ['SHELL', 'A sea creature’s home'],
+  ['PEARL', 'Grown inside an oyster'],
+  ['LANTERN', 'A light you can carry'],
+  ['SPIRIT', 'Unseen, but felt'],
+  ['CRYSTAL', 'Clear, faceted, glowing'],
+  ['WILLOW', 'A weeping tree'],
+  ['LAGOON', 'Calm water behind a reef'],
+  ['ISLAND', 'Land wrapped in sea'],
+  ['MEADOW', 'An open, grassy field'],
+  ['MUSHROOM', 'It rings the forest floor'],
+  ['FIREFLY', 'A tiny living lantern'],
+  ['CURRENT', 'The ocean’s moving road'],
+  ['WHISPER', 'A very quiet voice'],
+  ['HEART', 'What keeps this world alive'],
+  ['THORN', 'A wall of these blocks the way'],
+  ['BLOOM', 'A flower opening'],
+  ['PETAL', 'Part of a flower'],
+  ['ROOTS', 'They hold a tree in place'],
+  ['CANOPY', 'The forest’s green roof'],
+  ['WATERFALL', 'A river that leaps'],
+  ['SHADOW', 'It follows you in sunlight'],
+  ['MOONLIGHT', 'Silver light at night'],
+  ['STARFISH', 'Five arms, no fins'],
+  ['DOLPHIN', 'A clever, playful swimmer'],
+  ['TURTLE', 'Slow, and carries its home'],
+  ['LICHEN', 'It paints old stones green and gold'],
+  ['AMBER', 'Ancient tree sap, turned to stone'],
+  ['RIPPLE', 'A ring spreading on water'],
+  ['DRIFTER', 'Someone who travels without a fixed home'],
+  ['SPIRAL', 'A curl that never closes'],
+  ['HOLLOW', 'An empty space inside a tree'],
+  ['CAVERN', 'A great cave'],
+  ['ANCHOR', 'It holds a ship still'],
+  ['COMPASS', 'It always points north'],
+  ['VOYAGE', 'A long journey by sea'],
+  ['RELIC', 'Something left from long ago'],
+  ['ORCHID', 'An elegant flower'],
+  ['NAUTILUS', 'A spiral-shelled swimmer'],
+  ['SEAHORSE', 'The father carries the young'],
+  ['GROTTO', 'A small, pretty cave'],
+  ['TEMPEST', 'A violent storm'],
+  ['SAPLING', 'A young tree'],
+  ['BRAMBLE', 'A prickly, tangled shrub'],
+  ['HARVEST', 'Taking what the land has grown'],
+  ['KELP', 'Underwater forests are made of it'],
+  ['MIST', 'A low, soft cloud'],
+  ['ECHOES', 'Sounds that come back to you'],
+  ['GLACIER', 'A slow river of ice'],
+  ['MANGROVE', 'A tree whose roots stand in the sea'],
+  ['JELLYFISH', 'It drifts and stings'],
+  ['MOSS', 'A soft green carpet on stone'],
+];
+
+export const JUMBLES: JumbleItem[] = raw.map(([word, hint]) => ({
+  id: `jumble:${word.toLowerCase()}`,
+  word,
+  hint,
+  tier: 1,
+}));

@@ -1,0 +1,29 @@
+{
+  "name": "the-world-between-tides",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A shared-screen multiplayer strategy, exploration and puzzle game. Phones are private controllers.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.20"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace apps/server & npm run dev --workspace apps/client",
+    "dev:server": "npm run dev --workspace apps/server",
+    "dev:client": "npm run dev --workspace apps/client",
+    "build": "npm run build --workspace apps/client && npm run build --workspace apps/server",
+    "start": "npm run start --workspace apps/server",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/client",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

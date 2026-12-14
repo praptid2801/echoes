@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+playwright-report/
+test-results/
+.vite/
+# FigJam export is 373 MB (over GitHub's 100 MB limit); keep it local only
+references/FINAL - GAME DES (IDEATION).pdf
+references/*.zip
+telemetry/
