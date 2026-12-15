@@ -32,6 +32,8 @@ export const C2S = {
   command: 'command', // { id: string; cmd: Command }
   continueChapter: 'continueChapter', // host only
   endGame: 'endGame', // host only
+  addBot: 'addBot', // host only, lobby: adds a computer player
+  removeBot: 'removeBot', // host only, lobby: { playerId }
   ping: 'ping',
 } as const;
 

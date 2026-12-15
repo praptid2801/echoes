@@ -138,6 +138,12 @@ function Lobby({ pub }: { pub: PublicView }) {
                   <div className="dim small">{p.character ? `${CHARACTERS[p.character as CharacterId].name}: ${CHARACTERS[p.character as CharacterId].ability}` : 'Choosing a Drifter…'}</div>
                 </div>
                 {!p.connected && <span className="pill">away</span>}
+                {p.bot && (
+                  <>
+                    <span className="pill" style={{ marginLeft: 'auto' }}>computer</span>
+                    <button className="btn small ghost" onClick={() => sendRaw(C2S.removeBot, { playerId: p.id })} aria-label={`Remove ${p.name}`}>✕</button>
+                  </>
+                )}
               </div>
             ) : (
               <div key={`empty${i}`} className="lobby-player empty">
@@ -151,6 +157,12 @@ function Lobby({ pub }: { pub: PublicView }) {
           Begin the journey
         </button>
         <p className="dim small" style={{ textAlign: 'center' }}>{why}</p>
+        {pub.players.length < 5 && (
+          <div className="practice">
+            <button className="btn ghost small" onClick={() => sendRaw(C2S.addBot)}>+ Add a computer player</button>
+            <span className="dim small">Practising alone? Add 2 computer players and join with your phone.</span>
+          </div>
+        )}
       </section>
 
       <section className="lobby-how glass">
@@ -226,7 +238,7 @@ function Leaderboard({ pub }: { pub: PublicView }) {
           <div key={p.id} className={`lead-row ${turn ? 'turn' : ''}`} style={{ ['--c' as any]: c?.color }}>
             <Avatar id={p.character as CharacterId | null} size={38} />
             <div className="grow">
-              <strong>{p.name}</strong> {!p.connected && <span className="pill">away</span>}
+              <strong>{p.name}</strong> {!p.connected && <span className="pill">away</span>} {p.bot && <span className="pill">computer</span>}
               <div className="dim small">{c?.name}</div>
             </div>
             <div className="lead-stats">

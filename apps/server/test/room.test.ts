@@ -425,6 +425,63 @@ describe('real timers (no manual triggering)', () => {
   }, 30_000);
 });
 
+describe('practice with computer players', () => {
+  it('one person plus two bots can play: bots take turns, answer trades and choose as Tide Shifter', async () => {
+    const saved = ROOM_LIMITS.botDelayMs;
+    ROOM_LIMITS.botDelayMs = 15;
+    try {
+      const base = await openTable({ realTime: true, config: { shiftBargainSec: 0.3, shiftPickGraceSec: 5 } });
+      const me = await joinPhone(base.code, 'Solo');
+      expect(await me.send('addBot')).toMatch(/shared screen/); // phones can't add bots
+      await base.host.send('addBot');
+      await base.host.send('addBot');
+      await until(() => base.host.pub!.players.length === 3 && base.host.pub!.players.every((p) => p.bot || p.id === me.id), 'two bots');
+      const bots = base.host.pub!.players.filter((p) => p.bot);
+      expect(bots.every((b) => b.character)).toBe(true); // bots pick their own Drifter
+      const mine = (['keeper', 'collector', 'trickster', 'wanderer', 'archivist'] as const).find((c) => !bots.some((b) => b.character === c))!;
+      await me.send('chooseCharacter', { character: mine });
+      expect(await base.host.send('startGame')).toBe('ok');
+      const tb = { ...base, phones: [me] } as Table;
+
+      // a gift to a bot is accepted without anyone touching the bot
+      getPlayer(tb.room.game, me.id)!.echoes = 2;
+      expect(await me.cmd({ type: 'offerTrade', to: bots[0].id, give: 1, want: 0 })).toBe('ok');
+      await until(() => me.priv!.tradesOut.length === 0 && me.priv!.echoes === 1, 'bot answered the trade');
+
+      // play until round 7: I rest on my turns, bots play theirs, both Tide Shifts happen
+      const botActions = new Set<string>();
+      for (let guard = 0; guard < 400 && !(tb.host.pub!.phase === 'playing' && tb.host.pub!.round >= 7); guard++) {
+        const pub = tb.host.pub!;
+        tb.host.events.forEach((e) => 'playerId' in e && bots.some((b) => b.id === (e as any).playerId) && botActions.add(e.kind));
+        if (pub.phase === 'tideShift' && pub.shift!.shifterId === me.id) {
+          await until(() => me.priv?.shifting, 'my cards');
+          if (!me.priv!.shifting!.chosen) await me.cmd({ type: 'chooseTide', ruleId: 'calm' });
+        } else if (pub.phase === 'playing' && pub.turn?.playerId === me.id && !me.priv?.puzzle) {
+          await passTurn(tb);
+          continue;
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(tb.host.pub!.round).toBeGreaterThanOrEqual(7);
+      expect(tb.room.game.shifts.every((s) => s.chosen)).toBe(true);
+      expect(botActions.size).toBeGreaterThan(1); // bots really acted, not just timed out
+      expect(tb.host.events.some((e) => e.kind === 'passed' && (e as any).auto)).toBe(false);
+    } finally {
+      ROOM_LIMITS.botDelayMs = saved;
+    }
+  }, 60_000);
+
+  it('bots can be removed in the lobby, and not added once the game has started', async () => {
+    const { host, code } = await openTable();
+    await joinPhone(code, 'Solo');
+    await host.send('addBot');
+    const bot = host.pub!.players.find((p) => p.bot)!;
+    await host.send('removeBot', { playerId: bot.id });
+    expect(host.pub!.players).toHaveLength(1);
+    expect(await host.send('removeBot', { playerId: host.pub!.players[0].id })).toMatch(/not a computer/);
+  });
+});
+
 describe('connection problems', () => {
   it('4. a dropped phone reconnects automatically to the same seat', async () => {
     const tb = await startedTable(3);

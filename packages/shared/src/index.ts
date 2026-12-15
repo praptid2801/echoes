@@ -13,5 +13,6 @@ export * from './engine/missions';
 export * from './engine/scoring';
 export * from './engine/game';
 export * from './engine/views';
+export * from './engine/bots';
 export * from './protocol';
 export { PUZZLE_TYPES, PUZZLE_INFO, MEMORY_SYMBOLS, POOL_SIZES } from './puzzles';

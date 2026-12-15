@@ -45,6 +45,7 @@ export interface PublicPlayer {
   character: string | null;
   seat: number;
   connected: boolean;
+  bot: boolean;
   x: number;
   y: number;
   echoes: number;
@@ -128,6 +129,7 @@ export function publicView(state: GameState): PublicView {
       character: pl.character,
       seat: pl.seat,
       connected: pl.connected,
+      bot: !!pl.bot,
       x: pl.x,
       y: pl.y,
       echoes: pl.echoes,

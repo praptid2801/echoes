@@ -11,7 +11,15 @@ import { Room, ServerError, type Client } from '@colyseus/core';
 import type { Delayed } from '@colyseus/timer';
 import {
   addPlayer,
+  botAcceptsTrade,
+  botAction,
+  botMove,
+  botName,
+  botPuzzleAnswer,
+  botShiftChoice,
+  botTroopVote,
   C2S,
+  CHARACTER_IDS,
   chooseCharacter,
   createGame,
   dispatch,
@@ -22,6 +30,7 @@ import {
   S2C,
   startGame,
   system,
+  type Command,
   type GameConfig,
   type GameEvent,
   type GameState,
@@ -46,6 +55,8 @@ export const ROOM_LIMITS = {
   maxLifetimeMs: 6 * 60 * 60_000,
   /** remembered command ids per player, for double-tap / resend protection */
   dedupeWindow: 200,
+  /** pause before each computer-player step, so people can follow what it does */
+  botDelayMs: Number(process.env.TIDES_BOT_DELAY_MS ?? 1600),
 };
 
 type Seat = { role: 'host' } | { role: 'player'; playerId: string };
@@ -80,6 +91,10 @@ export class TidesRoom extends Room {
   private seenCommands = new Map<string, string[]>(); // playerId -> recent command ids
   private timer: Delayed | null = null;
   private idleTimer: Delayed | null = null;
+  private botTimer: Delayed | null = null;
+  /** turn key for which a bot has already decided whether to move */
+  private botMovedFor = '';
+  private botRand = () => Math.random();
   /** test hook: a fake clock */
   now: () => number = () => Date.now();
 
@@ -118,6 +133,25 @@ export class TidesRoom extends Room {
     this.onMessage(C2S.endGame, (client) => {
       if (!this.isHost(client)) return this.err(client, 'Only the shared screen can end the game.');
       this.apply(client, system(this.game, { type: 'endGame' }, this.now()));
+    });
+
+    this.onMessage(C2S.addBot, (client) => {
+      if (!this.isHost(client)) return this.err(client, 'Only the shared screen can add computer players.');
+      if (this.game.phase !== 'lobby') return this.err(client, 'Computer players can only join in the lobby.');
+      const id = `bot_${randomBytes(4).toString('hex')}`;
+      const r = addPlayer(this.game, id, botName(this.game.players.map((p) => p.name)));
+      if (!r.ok) return this.err(client, r.error);
+      getPlayer(this.game, id)!.bot = true;
+      const free = CHARACTER_IDS.filter((c) => !this.game.players.some((o) => o.character === c));
+      if (free.length) chooseCharacter(this.game, id, free[randomInt(free.length)]);
+      this.sync();
+    });
+
+    this.onMessage(C2S.removeBot, (client, msg) => {
+      if (!this.isHost(client)) return this.err(client, 'Only the shared screen can remove computer players.');
+      const pid = typeof msg?.playerId === 'string' ? msg.playerId : '';
+      if (!getPlayer(this.game, pid)?.bot) return this.err(client, 'That is not a computer player.');
+      this.apply(client, removePlayer(this.game, pid));
     });
 
     this.onMessage(C2S.command, (client, raw) => {
@@ -230,6 +264,7 @@ export class TidesRoom extends Room {
   }
 
   onDispose() {
+    this.botTimer?.clear();
     activeCodes.delete(this.roomId);
   }
 
@@ -252,6 +287,60 @@ export class TidesRoom extends Room {
       }
     }
     this.schedule();
+    this.driveBots();
+  }
+
+  // ───────────────────────────── computer players ─────────────────────────────
+
+  /** One pending bot step at a time; each step re-reads the game when it fires. */
+  private driveBots() {
+    if (this.botTimer || !this.nextBotStep()) return;
+    this.botTimer = this.clock.setTimeout(() => {
+      this.botTimer = null;
+      const step = this.nextBotStep();
+      if (step) step();
+      this.driveBots();
+    }, ROOM_LIMITS.botDelayMs);
+  }
+
+  private nextBotStep(): (() => void) | null {
+    const g = this.game;
+    const rand = this.botRand;
+    const isBot = (id: string) => !!getPlayer(g, id)?.bot;
+    if (g.phase === 'tideShift') {
+      const sh = g.shifts[g.shifts.length - 1];
+      if (isBot(sh.shifterId) && !sh.chosen)
+        return () => this.botDo(sh.shifterId, { type: 'chooseTide', ruleId: botShiftChoice(sh.options, rand) }, { type: 'chooseTide', ruleId: 'calm' });
+    }
+    const trade = g.trades.find((t) => isBot(t.to));
+    if (trade)
+      return () =>
+        this.botDo(trade.to, { type: 'respondTrade', tradeId: trade.id, accept: botAcceptsTrade(g, trade, rand) }, { type: 'respondTrade', tradeId: trade.id, accept: false });
+    if (g.phase !== 'playing' || !g.turn) return null;
+    const turn = g.turn;
+    const pz = turn.puzzle;
+    if (pz?.type === 'troop' && !isBot(turn.playerId)) {
+      const judge = g.players.find((p) => p.bot && p.id !== turn.playerId && !(p.id in pz.votes));
+      if (judge) return () => this.botDo(judge.id, { type: 'troopVote', yes: botTroopVote(rand) });
+    }
+    if (!isBot(turn.playerId)) return null;
+    const id = turn.playerId;
+    if (pz) return () => this.botDo(id, { type: 'puzzleAnswer', answer: botPuzzleAnswer(g, rand) });
+    const key = `${id}:${turn.startedAt}:${g.round}`;
+    if (!turn.moved && this.botMovedFor !== key)
+      return () => {
+        this.botMovedFor = key;
+        const to = botMove(g, id, rand);
+        if (to) this.botDo(id, { type: 'move', to });
+      };
+    return () => this.botDo(id, botAction(g, id, rand), { type: 'pass' });
+  }
+
+  /** Runs a bot command; if a hidden rule refuses it, falls back to a safe one. */
+  private botDo(id: string, cmd: Command, fallback?: Command) {
+    let r = dispatch(this.game, id, cmd, this.now());
+    if (!r.ok && fallback) r = dispatch(this.game, id, fallback, this.now());
+    if (r.ok) this.sync(r.events);
   }
 
   private apply(client: Client, r: Result) {

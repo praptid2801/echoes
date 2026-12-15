@@ -20,7 +20,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/client",
     "e2e": "node e2e/playthrough.mjs",
-    "sim": "tsx packages/shared/sim/balance.ts"
+    "sim": "tsx packages/shared/sim/balance.ts",
+    "e2e:solo": "node e2e/solo.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

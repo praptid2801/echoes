@@ -51,6 +51,8 @@ export interface Player {
   character: CharacterId | null;
   seat: number;
   connected: boolean;
+  /** a computer player in a practice game */
+  bot?: boolean;
   x: number;
   y: number;
   echoes: number;

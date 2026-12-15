@@ -104,3 +104,4 @@
 .closing { text-align: center; margin: 12px 0; }
 .closing p { font-size: 1.5rem; margin: 6px 0; }
 .closing p:last-child { color: var(--heart); text-shadow: 0 0 20px var(--heart-glow); }
+.practice { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding-top: 6px; border-top: 1px dashed var(--glass-line); }
