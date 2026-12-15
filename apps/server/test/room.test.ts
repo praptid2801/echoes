@@ -90,14 +90,14 @@ interface Table {
   t: { now: number };
 }
 
-async function openTable(opts: { seed?: number; config?: Record<string, unknown> } = {}): Promise<Omit<Table, 'phones'>> {
+async function openTable(opts: { seed?: number; config?: Record<string, unknown>; realTime?: boolean } = {}): Promise<Omit<Table, 'phones'>> {
   const hostRoom = await colyseus.sdk.create(ROOM_NAME, { role: 'host', seed: opts.seed ?? 7, config: opts.config });
   const host = new Device(hostRoom);
   await until(() => host.seat && host.pub, 'host seat');
   const code = host.seat!.roomCode;
   const room = colyseus.getRoomById(code) as unknown as TidesRoom;
   const t = { now: 1_000_000 };
-  room.now = () => t.now;
+  if (!opts.realTime) room.now = () => t.now;
   return { host, room, code, t };
 }
 
@@ -110,7 +110,7 @@ async function joinPhone(code: string, name: string, key?: string) {
 
 const CHARS = ['keeper', 'collector', 'trickster', 'wanderer', 'archivist'] as const;
 
-async function startedTable(n = 3, opts: { seed?: number; config?: Record<string, unknown> } = {}): Promise<Table> {
+async function startedTable(n = 3, opts: { seed?: number; config?: Record<string, unknown>; realTime?: boolean } = {}): Promise<Table> {
   const base = await openTable(opts);
   const phones: Device[] = [];
   for (let i = 0; i < n; i++) phones.push(await joinPhone(base.code, `Drifter${i}`));
@@ -399,6 +399,30 @@ describe('Tide Shifts, the Heart and chapters', () => {
     expect(tb.phones.every((p) => p.priv!.mission)).toBe(true);
     expect(tb.phones.map((p) => p.priv!.mission!.id)).not.toEqual(oldMissions); // overwhelmingly likely with 8 missions
   });
+});
+
+describe('real timers (no manual triggering)', () => {
+  it('idle turns auto-pass and an unanswered Tide Shift resolves to Calm Tide on its own', async () => {
+    const tb = await startedTable(3, {
+      realTime: true,
+      config: { turnTimeLimitSec: 0.3, shiftBargainSec: 0.5, shiftPickGraceSec: 0.5 },
+    });
+    await until(() => tb.host.pub!.phase === 'tideShift', 'first shift by itself', 15_000);
+    await until(() => tb.host.pub!.phase === 'playing' && tb.host.pub!.round === 4, 'shift resolved by itself', 5_000);
+    expect(tb.room.game.shifts[0].chosen).toBe('calm');
+  }, 30_000);
+
+  it('a chosen Tide card takes effect when bargaining ends, without anyone acting', async () => {
+    const tb = await startedTable(3, {
+      realTime: true,
+      config: { turnTimeLimitSec: 0.3, shiftBargainSec: 0.8, shiftPickGraceSec: 5 },
+    });
+    await until(() => tb.host.pub!.phase === 'tideShift', 'shift', 15_000);
+    const shifter = phoneOf(tb, tb.host.pub!.shift!.shifterId);
+    await until(() => shifter.priv?.shifting, 'cards');
+    expect(await shifter.cmd({ type: 'chooseTide', ruleId: shifter.priv!.shifting!.options[0].id })).toBe('ok');
+    await until(() => tb.host.pub!.phase === 'playing', 'shift resolved by itself', 5_000);
+  }, 30_000);
 });
 
 describe('connection problems', () => {

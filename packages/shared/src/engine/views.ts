@@ -9,6 +9,7 @@
  * Puzzle answers appear in neither view.
  */
 import { CHARACTERS } from '../config/characters';
+import type { RealmId } from '../config/realms';
 import { chapterDef } from '../config/chapters';
 import { MISSIONS } from '../config/missions';
 import { CALM_TIDE, TIDE_RULES, tideCardName } from '../config/tideRules';
@@ -31,7 +32,7 @@ import type {
 export interface PublicTile {
   x: number;
   y: number;
-  realm: string;
+  realm: RealmId;
   kind: string;
   grey: boolean;
   echo: boolean;
