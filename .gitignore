@@ -20,3 +20,12 @@ playwright-report/
 
 # The designer's own documents stay local (not published)
 references/*.pdf
+
+# The owner's private reference art and documents: never publish
+references/
+
+# Realm art derived from the owner's paintings (built by tools/art): private, never commit without approval
+apps/screen/public/realms/
+
+# Review screenshots show the owner's art: private
+design-validation/
