@@ -73,7 +73,7 @@ function Join() {
   return (
     <form className="ph-join" onSubmit={submit}>
       <div className="ph-join-glow" aria-hidden />
-      <h1 className="display">The World Between Tides</h1>
+      <h1 className="display">Echoes</h1>
       <p className="dim">Your phone is your private controller. Keep it to yourself.</p>
       <label className="col">
         <span className="small dim">Room code (on the shared screen)</span>

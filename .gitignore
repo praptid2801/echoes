@@ -17,3 +17,6 @@ telemetry/
 
 test-results/
 playwright-report/
+
+# The designer's own documents stay local (not published)
+references/*.pdf

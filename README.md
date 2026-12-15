@@ -1,4 +1,6 @@
-# The World Between Tides
+# Echoes
+
+*Collect Echoes, restore the planet.*
 
 A shared-screen multiplayer game for 3–5 players. One laptop or TV shows the world in 3D; each player's phone is a private controller (secret mission, trades, puzzles, the Tide Shifter's cards).
 
