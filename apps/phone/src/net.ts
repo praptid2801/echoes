@@ -74,7 +74,13 @@ class Table {
       return true;
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
-      if (key && !name) seats.removeItem(seatKey(code));
+      // only forget the seat when the table says it is gone, never on a network hiccup
+      const gone = /not found|invalid|expired|no rooms|4212|already started/i.test(msg);
+      if (key && !name && gone) seats.removeItem(seatKey(code));
+      if (key && !name && !gone) {
+        this.set({ status: 'reconnecting' });
+        return false;
+      }
       this.set({ status: 'error', error: /not found|invalid/i.test(msg) ? 'No table with that code. Check the code on the big screen.' : msg });
       return false;
     }
@@ -97,15 +103,41 @@ class Table {
     room.onMessage(S2C.ack, (a: AckMsg) => !a.ok && a.error && this.note(a.error, 'bad'));
     room.onMessage(S2C.error, (e: { message: string }) => this.note(e.message, 'bad'));
     room.onMessage(S2C.steer, () => {});
-    room.onLeave(async () => {
-      if (this.leaving || !this.state.code) return;
-      // the SDK already retried; take the seat back with the saved key
+    room.onLeave(() => {
+      if (this.leaving || !this.state.code || this.room !== room) return;
+      // the SDK already retried; take the seat back with the saved key, for as long as it takes
+      this.room = null;
       this.set({ status: 'reconnecting' });
-      for (let i = 0; i < 20 && this.state.status !== 'in'; i++) {
-        await new Promise((r) => setTimeout(r, Math.min(4000, 500 * (i + 1))));
-        if (await this.join(this.state.code!)) return;
-      }
+      void this.recover();
     });
+  }
+
+  private recovering = false;
+  /**
+   * Get back to the table after the connection dropped (a locked phone, a switch to the camera,
+   * a weak network). Keeps trying while the page is open, and at once when it comes back to view.
+   */
+  async recover() {
+    if (this.recovering || this.state.status === 'in' || !this.state.code) return;
+    this.recovering = true;
+    try {
+      for (let i = 0; this.get().status !== 'in'; i++) {
+        if (await this.join(this.state.code)) return;
+        // a seat key that no longer works (the table closed): stop and show the join form
+        if (!seats.getItem(seatKey(this.state.code))) return;
+        this.set({ status: 'reconnecting' });
+        await new Promise((r) => setTimeout(r, Math.min(3000, 600 * (i + 1))));
+      }
+    } finally {
+      this.recovering = false;
+    }
+  }
+  /** the page came back (screen unlocked, back from another app): reconnect straight away */
+  wake() {
+    if (this.state.status === 'reconnecting' || (this.state.status === 'error' && this.state.code && seats.getItem(seatKey(this.state.code)))) {
+      this.set({ status: 'reconnecting' });
+      void this.recover();
+    }
   }
 
   private onEvents(events: GameEvent[]) {
@@ -141,7 +173,18 @@ class Table {
   send(cmd: Command) {
     this.room?.send(C2S.cmd, { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, cmd });
   }
+  private lastSteer = { x: 0, y: 0, at: 0 };
+  /**
+   * Steering, at most about 10 times a second (and at once when the stick changes a lot or lets
+   * go): the server drops a phone that floods it, which froze controllers mid-game.
+   */
   steer(x: number, y: number) {
+    const now = performance.now();
+    const l = this.lastSteer;
+    const stop = x === 0 && y === 0;
+    const changed = Math.hypot(x - l.x, y - l.y) > 0.35;
+    if (stop ? l.x === 0 && l.y === 0 && now - l.at < 500 : now - l.at < (changed ? 60 : 110)) return;
+    this.lastSteer = { x, y, at: now };
     this.room?.send(C2S.steer, { x, y });
   }
   pick(character: string | null) {
@@ -153,6 +196,7 @@ class Table {
 }
 
 export const table = new Table();
+if (import.meta.env.DEV) Object.assign(window, { __table: table });
 
 export function useTable(): TableState {
   return useSyncExternalStore(table.subscribe, table.get);

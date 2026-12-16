@@ -25,6 +25,18 @@ export function App() {
     // playing on one computer: the big screen opens us with your name, so join straight away
     else if (code && name) void table.join(code, name);
   }, []);
+  // back from a locked screen or another app (the camera, a message): reconnect at once
+  useEffect(() => {
+    const wake = () => document.visibilityState === 'visible' && table.wake();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('focus', wake);
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('focus', wake);
+    };
+  }, []);
   // the big screen asks "go there" when you click a glowing place in the world
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
@@ -43,8 +55,18 @@ export function App() {
   const accent = me?.character ? CHARACTERS[me.character as CharacterId].color : '#b9a7ff';
   return (
     <div className={`app${EMBED ? ' embed' : ''}`} style={{ '--accent': accent } as React.CSSProperties}>
-      {t.status === 'in' && t.pub && t.priv ? <Table pub={t.pub} priv={t.priv} standing={t.standing} /> : <Join />}
-      {t.status === 'reconnecting' && <div className="banner">Reconnecting…</div>}
+      {(t.status === 'in' || t.status === 'reconnecting') && t.pub && t.priv ? (
+        <div className={t.status === 'reconnecting' ? 'offline' : undefined}>
+          <Table pub={t.pub} priv={t.priv} standing={t.standing} />
+        </div>
+      ) : (
+        <Join />
+      )}
+      {t.status === 'reconnecting' && (
+        <button className="banner" onClick={() => table.wake()}>
+          Reconnecting to the table… tap to retry
+        </button>
+      )}
       <div className="notes">
         {t.notes.map((n) => (
           <div key={n.id} className={`note ${n.tone}`}>
@@ -367,7 +389,7 @@ function Controller({
             }}
           >
             <b>Stop</b>
-            <small>{canStop ? placeName(standing!) : walking ? 'on a gold ring' : ''}</small>
+            <small>{canStop ? placeName(standing!) : walking && standing && standing !== me.at ? `${placeName(standing)} is too far` : walking ? 'on a gold ring' : ''}</small>
           </button>
           <button
             className="face"
@@ -384,8 +406,8 @@ function Controller({
       </div>
       <ArrowKeys onSteer={steer} />
       {walking && (
-        <details className="shortcut">
-          <summary>Quick travel</summary>
+        <div className="shortcut quick">
+          <p className="go-label">Or go straight to:</p>
           <div className="chips go">
             {legal.reachable.map((id) => (
               <button key={id} className="chip" onClick={() => table.send({ type: 'move', to: id })}>
@@ -393,7 +415,7 @@ function Controller({
               </button>
             ))}
           </div>
-        </details>
+        </div>
       )}
     </section>
   );

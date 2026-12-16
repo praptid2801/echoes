@@ -99,7 +99,8 @@ export interface CreateOptions {
 
 export class EchoesRoom extends Room {
   maxClients = 16;
-  maxMessagesPerSecond = 40;
+  /** phones throttle steering to ~10 a second; this only stops a real flood */
+  maxMessagesPerSecond = 80;
   autoDispose = false;
 
   game!: GameState;

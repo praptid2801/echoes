@@ -105,7 +105,7 @@ const motesFrag = /* glsl */ `
   }
 `;
 
-function Motes({ zone, def, count = 70 }: { zone: ZoneData; def: ZoneDef; count?: number }) {
+function Motes({ zone, def, count = 30 }: { zone: ZoneData; def: ZoneDef; count?: number }) {
   const { geo, uniforms } = useMemo(() => {
     const pos = new Float32Array(count * 3);
     const seed = new Float32Array(count);
@@ -190,7 +190,7 @@ export function Atmosphere({ zone, def }: { zone: ZoneData; def: ZoneDef }) {
     <>
       {def.sun && <SunRays zone={zone} def={def} />}
       <Motes zone={zone} def={def} />
-      <CrystalGlows zone={zone} def={def} />
+      {/* crystal glows switched off: only the places you can walk to should glow */}
       <Life zone={zone} def={def} />
     </>
   );

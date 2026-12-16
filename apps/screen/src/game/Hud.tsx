@@ -99,11 +99,6 @@ export function Hud({ pub, feed, zoneName }: { pub: PublicView; feed: Feed[]; zo
 
   return (
     <div className="hud-game">
-      <div className="legend" aria-label="What the marks mean">
-        <span><i className="l-go" /> Gold ring: you can walk there</span>
-        <span><i className="l-echo" /> Floating orb: an Echo to harvest</span>
-        <span><i className="l-grey" /> Grey patch: harvested, restore it</span>
-      </div>
       <section className="heart-panel">
         <div className="heart-head">
           <span>The Heart</span>
@@ -134,6 +129,12 @@ export function Hud({ pub, feed, zoneName }: { pub: PublicView; feed: Feed[]; zo
       </section>
 
       <section className="roster">
+        {/* what the marks mean: in the same column as the players, so they can never overlap */}
+        <div className="legend" aria-label="What the marks mean">
+          <span><i className="l-go" /> Gold ring: you can walk there</span>
+          <span><i className="l-echo" /> Floating orb: an Echo to harvest</span>
+          <span><i className="l-grey" /> Grey patch: harvested, restore it</span>
+        </div>
         {pub.turnOrder.map((id) => {
           const p = pub.players.find((o) => o.id === id)!;
           const on = id === t?.playerId;

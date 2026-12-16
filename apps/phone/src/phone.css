@@ -199,3 +199,6 @@ input.text { font: inherit; font-size: 16px; color: var(--ink); background: rgba
   .ctl-row { min-height: 62vh; }
   .ctl-buttons.acts { grid-template-columns: 1fr 1fr 1fr; }
 }
+/* lost the connection: keep your controls on screen, greyed, until the seat is back */
+.offline { opacity: 0.45; pointer-events: none; filter: grayscale(0.6); }
+button.banner { font: inherit; border: 0; cursor: pointer; }

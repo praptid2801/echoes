@@ -133,6 +133,7 @@ export function Beacons({
       halo?: THREE.Sprite;
       sparks: (THREE.Sprite | null)[];
       greyRing?: THREE.Mesh;
+      aura?: THREE.Sprite;
       ash: (THREE.Sprite | null)[];
     }[]
   >([]);
@@ -158,8 +159,8 @@ export function Beacons({
         pool.visible = isLit || isGrey;
         if (isLit) {
           m.map = tex.pool;
-          m.opacity = 0.5 + 0.2 * pulse;
-          pool.scale.setScalar(0.95);
+          m.opacity = 0.8 + 0.2 * pulse;
+          pool.scale.setScalar(1.35 + 0.08 * pulse);
           m.blending = THREE.AdditiveBlending;
         } else if (isGrey) {
           m.map = tex.smoke;
@@ -190,6 +191,13 @@ export function Beacons({
         m.opacity = THREE.MathUtils.damp(m.opacity, isLit ? 0.6 + 0.2 * pulse : 0, 6, dt);
         r.beam.visible = m.opacity > 0.01;
       }
+      // a soft glow standing over the reachable spot, so it reads from any angle
+      if (r.aura) {
+        const m = r.aura.material as THREE.SpriteMaterial;
+        m.opacity = THREE.MathUtils.damp(m.opacity, isLit ? 0.4 + 0.2 * pulse : 0, 6, dt);
+        r.aura.visible = m.opacity > 0.01;
+        r.aura.scale.set(s.size * 1.1, s.size * 0.7, 1);
+      }
       // a grey place: a cold ring and ash drifting up from it
       if (r.greyRing) {
         r.greyRing.visible = isGrey && !isLit;
@@ -212,19 +220,19 @@ export function Beacons({
           const k = 0.5 + 0.5 * Math.sin(t * 2 + s.phase);
           if (r.orbSprite) (r.orbSprite.material as THREE.SpriteMaterial).rotation = t * 0.25 + s.phase;
           if (r.orbGlow) {
-            (r.orbGlow.material as THREE.SpriteMaterial).opacity = 0.25 + 0.35 * k;
+            (r.orbGlow.material as THREE.SpriteMaterial).opacity = 0;
             (r.orbGlow.material as THREE.SpriteMaterial).rotation = -t * 0.4;
           }
           if (r.halo) {
             r.halo.scale.setScalar(s.size * (0.36 + 0.06 * k));
-            (r.halo.material as THREE.SpriteMaterial).opacity = 0.3 + 0.2 * k;
+            (r.halo.material as THREE.SpriteMaterial).opacity = 0.08 + 0.06 * k;
           }
           r.sparks.forEach((sp, k2) => {
             if (!sp) return;
             const a = t * (0.9 + k2 * 0.13) + (k2 * Math.PI * 2) / r.sparks.length;
             const rad = s.size * 0.2;
             sp.position.set(Math.cos(a) * rad, Math.sin(a * 1.7 + k2) * rad * 0.45, Math.sin(a) * rad * 0.6);
-            (sp.material as THREE.SpriteMaterial).opacity = 0.5 + 0.5 * Math.sin(t * 5 + k2 * 2);
+            (sp.material as THREE.SpriteMaterial).opacity = 0.25 + 0.25 * Math.sin(t * 5 + k2 * 2);
           });
         }
       }
@@ -240,6 +248,9 @@ export function Beacons({
             <planeGeometry args={[s.size, s.size]} />
             <meshBasicMaterial map={tex.pool} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
           </mesh>
+          <sprite ref={(sp) => void (refs.current[i].aura = sp!)} position-y={def.drifterHeight * 0.2} renderOrder={5} visible={false}>
+            <spriteMaterial map={tex.pool} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+          </sprite>
           {/* a grey place's cold ring and drifting ash */}
           <mesh ref={(m) => void (refs.current[i].greyRing = m!)} quaternion={s.q} position-y={0.05} renderOrder={5} scale={1.35} visible={false}>
             <planeGeometry args={[s.size, s.size]} />

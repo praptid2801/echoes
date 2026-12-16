@@ -215,3 +215,12 @@ a.new-table { text-decoration: none; }
 .labels .place-label.grey { font-size: clamp(14px, 1.05vw, 20px); padding: 0.35em 0.9em; box-shadow: 0 0 0 3px rgba(20, 18, 26, 0.5), 0 4px 14px rgba(0, 0, 0, 0.5); }
 .labels .place-label.grey em { font-size: 0.78em; }
 a.new-table { color: inherit; display: inline-flex; align-items: center; }
+
+/* realm signs are always there, so everyone knows which way each realm lies; gold when you can go */
+.labels .exit-label { display: block; position: absolute; left: 0; top: 0; padding: 0.45em 0.95em; border-radius: 999px; font-weight: 800; font-size: clamp(12px, 0.95vw, 17px); white-space: nowrap; color: #f4f0ff; background: rgba(16, 12, 40, 0.72); border: 1px solid rgba(255, 255, 255, 0.35); }
+.labels .exit-label.lit { color: #2a1a00; background: linear-gradient(#ffe7a8, #ffc768); border-color: #fff3c4; }
+/* the legend now sits at the top of the player column */
+.roster .legend { position: static; margin-bottom: 0.4vh; }
+.roster { max-height: 72vh; }
+/* during a turn, only the places you can walk to stand out; the rest fade back */
+.labels.turn .place-label:not(.lit):not(.grey) { opacity: 0.5; font-size: clamp(10px, 0.7vw, 14px); }

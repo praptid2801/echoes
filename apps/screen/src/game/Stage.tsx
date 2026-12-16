@@ -37,12 +37,13 @@ const exitId = (k: string) => (k.startsWith('exit:') ? k : `exit:${k}`);
 /** One sign per realm: of several ways into the same realm, the one nearest the middle of the view. */
 function signExits(def: ZoneDef): [string, [number, number]][] {
   const best = new Map<string, [string, [number, number]]>();
-  const mid = (p: [number, number]) => Math.hypot(p[0] - 836, p[1] - 470);
+  // the exit highest up the painting (furthest from the bottom edge) reads best as a doorway
+  const score = (p: [number, number]) => p[1];
   for (const [raw, px] of Object.entries(def.exits)) {
     const to = zoneOf(exitTarget(exitId(raw)));
     if (to.id === def.id) continue;
     const cur = best.get(to.id);
-    if (!cur || mid(px as [number, number]) < mid(cur[1])) best.set(to.id, [raw, px as [number, number]]);
+    if (!cur || score(px as [number, number]) < score(cur[1])) best.set(to.id, [raw, px as [number, number]]);
   }
   return [...best.values()];
 }
@@ -251,7 +252,10 @@ export function Stage({ pub, reach }: { pub: PublicView; reach: ReachMsg | null 
       const to = zoneOf(exitTarget(k));
       // another painting of the same realm: name the place it leads to instead
       const where = to.name === def.name ? (placeDef(exitTarget(k))?.name ?? to.name) : to.name;
-      out.push({ key: k, text: `To ${where.replace(/^The /, 'the ')} ➜`, cls: 'exit-label', pos: unproject(zone, x, y), lift: def.drifterHeight * 1.2, grow: false });
+      // the arrow points the way the path really leaves the painting
+      const left = x < 836;
+      const label = `To ${where.replace(/^The /, 'the ')}`;
+      out.push({ key: k, text: left ? `⬅ ${label}` : `${label} ➡`, cls: 'exit-label', pos: unproject(zone, x, y), lift: def.drifterHeight * 1.2, grow: false });
     }
     for (const { s: p, pos } of spots)
       out.push({ key: `who:${p.id}`, text: p.name, cls: `name-tag${p.connected ? '' : ' faded'}`, colour: colour(p.character), pos, lift: def.drifterHeight * 1.12, grow: true });
@@ -318,7 +322,7 @@ export function Stage({ pub, reach }: { pub: PublicView; reach: ReachMsg | null 
           />
         )}
       </Canvas>
-      <div className="labels">
+      <div className={`labels${lit.size || litExits.size ? ' turn' : ''}`}>
         {anchors.map((a) => (
           <div
             key={a.key}
@@ -334,7 +338,7 @@ export function Stage({ pub, reach }: { pub: PublicView; reach: ReachMsg | null 
                   ? () => askMove(litExits.get(a.key)!)
                   : undefined
             }
-            title={canClick && (lit.has(a.key.slice(6)) || litExits.has(a.key)) ? `Go to ${a.text.replace(/^To | ➜$/g, '')}` : undefined}
+            title={canClick && (lit.has(a.key.slice(6)) || litExits.has(a.key)) ? `Go to ${a.text.replace(/^⬅ To |^To | ➡$/g, '')}` : undefined}
           >
             {a.text}
             {a.key.startsWith('place:') && greyRef.current.has(a.key.slice(6)) && <em>🥀 grey · restore here</em>}
