@@ -2,7 +2,7 @@
 import { CHARACTERS, PUZZLE_INFO, type CharacterId, type PrivateView, type PublicView, type PuzzleType } from '@echoes/rules';
 import { placeDef } from '@echoes/world';
 import { useCallback, useEffect, useState } from 'react';
-import { Joystick } from './Joystick';
+import { DPad } from './DPad';
 import { Puzzle } from './Puzzle';
 import { Chat, Tides, Trade } from './Social';
 import { Guide } from './Guide';
@@ -283,8 +283,8 @@ function Playing({ pub, priv, standing }: { pub: PublicView; priv: PrivateView; 
           ))}
         </div>
         <details className="shortcut" open={!EMBED}>
-          <summary>Or walk there yourself (joystick or arrow keys)</summary>
-          <Joystick onSteer={steer} />
+          <summary>Or walk there yourself (arrows)</summary>
+          <DPad onSteer={steer} />
           <ArrowKeys onSteer={steer} />
           <button className="primary stop" disabled={!canStop} onClick={() => standing && table.send({ type: 'move', to: standing })}>
             {canStop ? `Stop at ${placeName(standing!)}` : standing && standing !== me.at ? `${placeName(standing)} is out of reach` : 'Walk onto a glowing place'}
@@ -334,7 +334,7 @@ function ArrowKeys({ onSteer }: { onSteer: (x: number, y: number) => void }) {
   return null;
 }
 
-const buzz = (ms = 18) => navigator.vibrate?.(ms);
+const buzz = (ms: number | number[] = 18) => navigator.vibrate?.(ms);
 
 /** The phone as a controller: a stick on the left, buttons on the right, one line of what to do. */
 function Controller({
@@ -358,14 +358,22 @@ function Controller({
   const active = pub.players.find((p) => p.id === turn.playerId);
   const me = pub.players.find((p) => p.id === priv.playerId)!;
   const walking = mine && legal.canMove && !acting;
-  if (mine && !walking) return <Actions pub={pub} priv={priv} pad />;
   const canStop = walking && !!standing && legal.reachable.includes(standing);
+  // arriving on a glowing place: a buzz you can feel, and the whole pad turns gold
+  useEffect(() => {
+    if (canStop) buzz([40, 60, 40]);
+  }, [canStop, standing]);
+  if (mine && !walking) return <Actions pub={pub} priv={priv} pad />;
   return (
-    <section className="controller">
-      <p className={`ctl-say${mine ? ' mine' : ''}`}>
-        {mine ? (
+    <section className={`controller${canStop ? ' here' : ''}`}>
+      <p className={`ctl-say${mine ? ' mine' : ''}${canStop ? ' here' : ''}`}>
+        {canStop ? (
           <span>
-            <b>Your turn.</b> Push the stick to walk to a gold ring, then press <b>Stop</b>.
+            ★ <b>You're on {placeName(standing!)}.</b> Press <b>STOP</b> to play here.
+          </span>
+        ) : mine ? (
+          <span>
+            <b>Your turn.</b> Hold the arrows to walk to a <b>gold ring</b>. You stop on it by yourself.
           </span>
         ) : (
           <span>
@@ -376,8 +384,7 @@ function Controller({
       </p>
       <div className="ctl-row">
         <div className="ctl-stick">
-          <Joystick onSteer={steer} disabled={!walking} />
-          <small>Walk</small>
+          <DPad onSteer={steer} disabled={!walking} />
         </div>
         <div className="ctl-buttons walk">
           <button
@@ -388,8 +395,8 @@ function Controller({
               if (standing) table.send({ type: 'move', to: standing });
             }}
           >
-            <b>Stop</b>
-            <small>{canStop ? placeName(standing!) : walking && standing && standing !== me.at ? `${placeName(standing)} is too far` : walking ? 'on a gold ring' : ''}</small>
+            <b>{canStop ? 'STOP' : 'Stop'}</b>
+            <small>{canStop ? `play at ${placeName(standing!)}` : walking && standing && standing !== me.at ? `${placeName(standing)} is too far` : walking ? 'lights up on a gold ring' : ''}</small>
           </button>
           <button
             className="face"
@@ -406,7 +413,7 @@ function Controller({
       </div>
       <ArrowKeys onSteer={steer} />
       {walking && (
-        <div className="shortcut quick">
+        <div className="shortcut ctl-quick">
           <p className="go-label">Or go straight to:</p>
           <div className="chips go">
             {legal.reachable.map((id) => (
@@ -490,7 +497,7 @@ function Actions({ pub, priv, pad }: { pub: PublicView; priv: PrivateView; pad?:
         </p>
         <div className="ctl-row">
           <div className="ctl-stick">
-            <Joystick onSteer={() => {}} disabled />
+            <DPad onSteer={() => {}} disabled />
             <small>Walked</small>
           </div>
           <div className="ctl-buttons acts">

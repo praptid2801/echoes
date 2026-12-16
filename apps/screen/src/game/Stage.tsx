@@ -277,7 +277,9 @@ export function Stage({ pub, reach }: { pub: PublicView; reach: ReachMsg | null 
       const k = exitId(raw);
       const to = zoneOf(exitTarget(k));
       if (to.id === def.id) continue;
-      const there = [...lit].find((id) => id in to.places);
+      // a glowing place in that painting, or one painting further on
+      const beyond = [to, ...Object.keys(to.exits).map((x) => zoneOf(exitTarget(exitId(x)))).filter((z) => z.id !== def.id)];
+      const there = beyond.map((z) => [...lit].find((id) => id in z.places)).find(Boolean);
       if (there) out.set(k, there);
     }
     return out;
@@ -389,6 +391,7 @@ function World({
   const push = useMemo(() => new THREE.Vector2(), []);
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const lastStand = useRef<string | null | undefined>(undefined);
+  const hereRef = useRef<string | null>(null);
 
   useFrame((_, dt) => {
     const L = live.current;
@@ -402,6 +405,9 @@ function World({
       if (push.lengthSq()) push.normalize().multiplyScalar(h.has('shift') ? RUN : 1);
     } else push.set(0, 0);
     if (push.lengthSq() > 0.04 && walker.autoWalking) walker.stop();
+    // steering stops on glowing places, and only leaves the painting towards one
+    walker.sticky = (n) => !isExit(n) && lit.has(n);
+    walker.blocked = (n) => isExit(n) && !lit.has(n);
     // 2. a move to walk, one place at a time
     if (!walker.autoWalking && L.plan.length && !push.lengthSq()) {
       const next = L.plan[0];
@@ -433,12 +439,13 @@ function World({
     // "Enter · Stop at …" over your own Drifter when it stands on a glowing place
     const pe = promptEl.current;
     if (pe) {
-      const here = L.keys && !walker.moving && walker.node && lit.has(walker.node) ? walker.node : null;
+      const here = L.canSteer && !walker.moving && walker.node && !isExit(walker.node) && lit.has(walker.node) ? walker.node : null;
+      hereRef.current = here;
       if (here) {
         const name = anchors.find((a) => a.key === `place:${here}`)?.text ?? here;
         if (pe.dataset.at !== here) {
           pe.dataset.at = here;
-          pe.innerHTML = `<kbd>Enter</kbd> Stop at <b></b>`;
+          pe.innerHTML = L.keys ? `<kbd>Enter</kbd> Play here: <b></b>` : `★ Play here: <b></b> · press <kbd>STOP</kbd> on your phone`;
           pe.querySelector('b')!.textContent = name;
         }
         tmp.copy(walker.position);
@@ -458,21 +465,27 @@ function World({
       tmp.copy(a.pos);
       tmp.y += a.lift * k;
       tmp.project(camera);
-      // exit signs stay on screen, pinned to the edge they lead off
+      let px = ((tmp.x + 1) / 2) * width;
+      let py = ((1 - tmp.y) / 2) * height;
+      // exit signs stay whole on screen, pinned to the edge they lead off
       if (a.key.startsWith('exit:') && tmp.z < 1) {
-        tmp.x = Math.max(-0.9, Math.min(0.9, tmp.x));
-        tmp.y = Math.max(-0.85, Math.min(0.85, tmp.y));
+        const hw = el.offsetWidth / 2 + 16;
+        const hh = el.offsetHeight / 2 + 16;
+        px = Math.max(hw, Math.min(width - hw, px));
+        py = Math.max(hh + height * 0.08, Math.min(height - hh - height * 0.08, py));
+        tmp.x = 0;
+        tmp.y = 0;
       }
       const on = tmp.z < 1 && Math.abs(tmp.x) < 1.2 && Math.abs(tmp.y) < 1.2;
       el.style.visibility = on ? 'visible' : 'hidden';
-      if (on) el.style.transform = `translate(-50%, -50%) translate(${((tmp.x + 1) / 2) * width}px, ${((1 - tmp.y) / 2) * height}px)`;
+      if (on) el.style.transform = `translate(-50%, -50%) translate(${px}px, ${py}px)`;
     }
   });
 
   return (
     <>
       <PaintedSurface zone={zone} def={def} />
-      <Beacons zone={zone} def={def} lit={lit} echo={echoRef} grey={greyRef} />
+      <Beacons zone={zone} def={def} lit={lit} echo={echoRef} grey={greyRef} here={hereRef} />
       <Suspense fallback={null}>
         {followed && <Drifter walker={walker} character={followed.character} height={def.drifterHeight} colour={colour(followed.character)} />}
         {spots.map(({ s, pos }) => (

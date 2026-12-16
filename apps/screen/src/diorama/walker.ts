@@ -13,7 +13,9 @@ const SPEED = 2.3; // metres per second
 const MAX_LEG = 4.2; // seconds: long painted routes are walked faster, so no step drags on
 /** Walking pace on a route: a stroll on short ones, a brisk glide on long ones. */
 const pace = (r: Route) => Math.max(SPEED, r.length / (isExit(r.a) || isExit(r.b) ? MAX_LEG * 0.6 : MAX_LEG));
-const TURN_MIN = 0.3; // how well a push must match a route to take it
+const TURN_MIN = 0.22; // how well a push must match a route to take it
+/** a closed way out is never walked closer than this (metres) */
+const SHY = 0.9;
 const HEADING = 3;
 const METRE = 1e-4; // in route planning a metre is worth almost nothing next to a step // metres ahead used to judge which way a route is going
 
@@ -29,6 +31,16 @@ export class Walker {
   /** +1 walking from route.a to route.b, −1 back, 0 undecided */
   private heading = 0;
   private plan: { route: Route; forward: boolean }[] = [];
+  /** ways out of the painting that steering may not take (auto-walks still may) */
+  blocked: (node: string) => boolean = () => false;
+  /** places where steering stops by itself: the glowing ones you can play at */
+  sticky: (node: string) => boolean = () => false;
+  /** standing on a sticky place: stay until the push is let go */
+  private hold = false;
+  /** a push was given since the last stop (letting go then settles on the nearest place) */
+  private steered = false;
+  /** just placed (a new turn, or arriving through a way out): not yet updated */
+  private fresh = true;
   private tmp = new THREE.Vector3();
   private dir = new THREE.Vector3();
 
@@ -125,6 +137,12 @@ export class Walker {
   /** Advance by dt seconds. `push` is the joystick (screen x right, y up), length 0..1 (up to 2 when running). */
   update(dt: number, push: THREE.Vector2, cam: THREE.Camera): string | null {
     let arrived: string | null = null;
+    // arriving in a new painting while still pushing: pause there, so one long push never
+    // carries you through realm after realm (let go and push again to walk on)
+    if (this.fresh) {
+      this.fresh = false;
+      if (this.node && push.lengthSq() > 0.04) this.hold = true;
+    }
     let speed = 0; // signed metres per second along the current route
     if (this.plan.length) {
       const step = this.plan[0];
@@ -134,9 +152,11 @@ export class Walker {
         this.node = null;
       }
       speed = (step.forward ? 1 : -1) * pace(step.route);
-    } else if (push.lengthSq() > 0.04) {
+    } else if (push.lengthSq() > 0.04 && !this.hold) {
+      this.steered = true;
       if (this.node) {
         const choice = this.exits(this.node)
+          .filter((e) => !this.blocked(e.forward ? e.route.b : e.route.a))
           .map((e) => ({ ...e, score: this.screenDir(e.p0, e.p1, cam).dot(push.clone().normalize()) }))
           .sort((x, y) => y.score - x.score)[0];
         if (choice && choice.score > TURN_MIN) {
@@ -158,7 +178,23 @@ export class Walker {
         const turn = this.heading > 0 ? back : fwd;
         if (n.dot(turn) > 0.55 && n.dot(turn) > n.dot(keep) + 0.3) this.heading = -this.heading;
         speed = this.heading * pace(r) * Math.min(2, push.length()); // above 1: running
+        // a closed way out: walk up to it, never through it
+        const end = this.heading > 0 ? r.b : r.a;
+        if (this.blocked(end)) {
+          const stopAt = this.heading > 0 ? r.length - SHY : SHY;
+          if (this.heading > 0 ? this.s >= stopAt : this.s <= stopAt) speed = 0;
+        }
       }
+    } else if (push.lengthSq() <= 0.04) {
+      this.hold = false;
+      // let go between two places: settle on the nearer place, so you are always standing somewhere
+      if (this.steered && this.route && !this.node) {
+        const r = this.route;
+        const toB = this.s >= r.length / 2;
+        const forward = isExit(toB ? r.b : r.a) ? !toB : toB;
+        if (!isExit(forward ? r.b : r.a)) this.plan = [{ route: r, forward }];
+      }
+      this.steered = false;
     }
     this.moving = speed !== 0 && !!this.route;
     if (this.route && speed !== 0) {
@@ -173,6 +209,8 @@ export class Walker {
         this.s = 0;
         this.heading = 0;
         if (this.plan.length) this.plan.shift();
+        // steering onto a glowing place stops there: let go and push again to walk on
+        else if (this.sticky(arrived)) this.hold = true;
       } else {
         along(r, this.s, this.position);
       }

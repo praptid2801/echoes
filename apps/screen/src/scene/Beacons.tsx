@@ -85,6 +85,7 @@ export function Beacons({
   lit,
   echo,
   grey,
+  here,
 }: {
   zone: ZoneData;
   def: ZoneDef;
@@ -92,6 +93,8 @@ export function Beacons({
   lit: Set<string>;
   /** places where an Echo is waiting */
   echo: React.RefObject<Set<string>>;
+  /** the glowing place the walking Drifter stands on now */
+  here?: React.RefObject<string | null>;
   /** harvested places */
   grey: React.RefObject<Set<string>>;
 }) {
@@ -146,8 +149,10 @@ export function Beacons({
       // places right in front of the lens are drawn smaller, so they never flood the view
       const near = THREE.MathUtils.clamp(s.p.distanceTo(camera.position) / 16, 0.4, 1);
       const group = pool_parent(r);
-      if (group) group.scale.setScalar(near);
       const isLit = lit.has(s.id);
+      // where you can play is drawn larger, and larger still while you stand on it
+      const standing = isLit && here?.current === s.id;
+      if (group) group.scale.setScalar(near * (standing ? 1.6 + 0.1 * Math.sin(t * 6) : isLit ? 1.3 : 1));
       const hasEcho = echo.current.has(s.id);
       const isGrey = grey.current.has(s.id);
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.6 + s.phase);
