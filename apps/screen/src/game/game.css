@@ -224,3 +224,14 @@ a.new-table { color: inherit; display: inline-flex; align-items: center; }
 .roster { max-height: 72vh; }
 /* during a turn, only the places you can walk to stand out; the rest fade back */
 .labels.turn .place-label:not(.lit):not(.grey) { opacity: 0.5; font-size: clamp(10px, 0.7vw, 14px); }
+
+/* ── the lore film before the lobby ── */
+.lore { position: fixed; inset: 0; z-index: 100; background: #05030f; display: grid; place-items: center; transition: opacity 0.6s; }
+.lore.leaving { opacity: 0; }
+.lore video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #05030f; }
+.lore:not(.playing) video { filter: brightness(0.6); }
+.lore-start { position: absolute; left: 50%; bottom: 10vh; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.8em; color: rgba(241, 233, 255, 0.8); font-size: clamp(14px, 1.1vw, 20px); }
+.lore-play { display: flex; align-items: center; gap: 0.5em; padding: 0.6em 1.6em; border-radius: 999px; font: inherit; font-weight: 800; font-size: clamp(20px, 2vw, 34px); color: #2a1a00; background: linear-gradient(#ffe7a8, #ffc768); border: 2px solid #fff3c4; box-shadow: 0 0 40px rgba(255, 210, 110, 0.7); cursor: pointer; animation: prompt-bob 1.6s ease-in-out infinite; }
+.lore-play span { font-size: 0.8em; }
+.lore-skip { position: absolute; right: 2vw; bottom: 3vh; padding: 0.5em 1.1em; border-radius: 999px; font: inherit; font-weight: 700; font-size: clamp(13px, 1vw, 17px); color: #f1e9ff; background: rgba(16, 12, 40, 0.6); border: 1px solid rgba(255, 255, 255, 0.35); cursor: pointer; }
+.lore-skip:hover { background: rgba(40, 28, 90, 0.85); }

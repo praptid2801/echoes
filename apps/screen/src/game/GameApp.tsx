@@ -5,6 +5,7 @@ import { Hud } from './Hud';
 import { Lobby } from './Lobby';
 import { screenTable, useScreen } from './net';
 import { Intro } from './Intro';
+import { LoreIntro, loreSeen } from './LoreIntro';
 import { needsPanel, setPanelOpen, SoloPanel, useSolo } from './SoloPanel';
 import { Stage } from './Stage';
 import '../spike/spike.css';
@@ -27,6 +28,9 @@ export function GameApp() {
   const panelOpen = !!solo && (soloState.userOpen ?? (pub?.phase === 'lobby' || needsPanel(soloState)));
   const active = pub?.players.find((p) => p.id === pub.turn?.playerId);
   const zone = active ? Object.values(ZONE_DEFS).find((z) => active.at in z.places)?.name : undefined;
+  // the lore film first (the table opens behind it), then the lobby to join the room
+  const [lore, setLore] = useState(() => !loreSeen());
+  if (lore) return <LoreIntro onDone={() => setLore(false)} />;
 
   if (s.status === 'error')
     return (
